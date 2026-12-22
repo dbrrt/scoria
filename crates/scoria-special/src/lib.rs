@@ -31,3 +31,8 @@ pub use beta::{beta, betaln, binom};
 pub use digamma::{digamma, polygamma};
 pub use gamma::{factorial, gamma, gammaln, gammasgn, loggamma};
 pub use scoria_core::Real;
+
+// Runs the README samples as doc tests.
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct Readme;

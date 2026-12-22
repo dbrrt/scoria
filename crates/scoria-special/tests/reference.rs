@@ -71,7 +71,7 @@ fn factorial_reference() {
 fn log_gamma_keeps_relative_accuracy_near_its_zeros() {
     // Stronger than the target: gammaln(1 + d) = -euler * d + (pi^2 / 12) d^2.
     let d = 2.0_f64.powi(-30);
-    let expected = -0.577_215_664_901_532_9 * d + 0.822_467_033_424_113_2 * d * d;
+    let expected = -std::f64::consts::EULER_GAMMA * d + 0.822_467_033_424_113_2 * d * d;
     let got = gammaln(1.0 + d);
     assert!(((got - expected) / expected).abs() < 1e-14, "{got:e} vs {expected:e}");
 }
