@@ -1,6 +1,10 @@
 //! Shared numeric abstractions for the Scoria crates.
 #![forbid(unsafe_code)]
 
+mod error;
+
+pub use error::Error;
+
 mod sealed {
     pub trait Sealed {}
     impl Sealed for f32 {}

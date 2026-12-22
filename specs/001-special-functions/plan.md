@@ -12,7 +12,7 @@ generates with mpmath. Correctness is judged against checked-in mpmath reference
 
 **Language/Version**: Rust, edition 2024, minimum version 1.96 (the oldest toolchain tested so far)
 
-**Primary Dependencies**: none for scalar kernels; `ndarray` 0.17 is added with the array story (US4)
+**Primary Dependencies**: none for scalar kernels; `ndarray` 0.17 for the array module
 
 **Storage**: reference data as CSV files in the repository
 
@@ -26,7 +26,7 @@ generates with mpmath. Correctness is judged against checked-in mpmath reference
 
 **Constraints**: default build needs only a Rust toolchain; no `unsafe`
 
-**Scale/Scope**: 23 functions, at least 200 reference points each
+**Scale/Scope**: 23 functions, at least 200 reference points each (factorial: all 171 finite values)
 
 ## Constitution Check
 
@@ -54,7 +54,15 @@ These bounds complete the Accuracy Targets in the spec. Targets apply to f64.
 | betaln | 0.01 <= a, b <= 1e3 | 1e-10 <= a, b <= 1e10 |
 | factorial | n <= 170 | overflow above 170 |
 | binom | integers 0 <= k <= n <= 100; real n in (0, 20) with integer k <= 20 | integers n <= 1000; real 0 < k < n <= 500 |
-| Error functions, incomplete functions | set when US2 and US3 start | set when US2 and US3 start |
+| erf | -6 <= x <= 6 | tiny x |
+| erfc | -6 <= x <= 20 | x <= 26.5 and tiny x |
+| erfcx | -5 <= x <= 1e3 | -26 <= x <= 1e300 |
+| erfinv | abs(p) <= 1 - 1e-6 | every p with abs(p) < 1 |
+| erfcinv | 1e-10 <= q <= 2 - 1e-10 | 1e-307 <= q < 2 |
+| gammainc, gammaincc | 0.01 <= a, x <= 100 | 1e-10 <= a <= 1e6, within 25 standard deviations of the mean |
+| betainc, betaincc | 0.01 <= a, b <= 100 | 1e-10 <= a, b <= 1e5, within 20 standard deviations of the mean |
+| gammaincinv, gammainccinv | 0.3 <= a <= 100, p >= 1e-10 | 0.03 <= a <= 3000, p >= 1e-100 |
+| betaincinv, betainccinv | 0.5 <= a, b <= 100, p >= 1e-10 | 0.3 <= a, b <= 1000, p >= 1e-60 |
 
 **Zeros**: gammaln, loggamma, digamma, polygamma and betaln change sign. For these, a point where the
 expected magnitude is below 1 also passes if its absolute error is within the target. No other
@@ -65,7 +73,7 @@ function gets this allowance.
 ```text
 Cargo.toml                     # workspace, shared lints and metadata
 crates/
-├── scoria-core/                # Real trait; shared Error type arrives with US4
+├── scoria-core/                # Real trait; shared Error type
 └── scoria-special/
     ├── src/
     │   ├── lib.rs
@@ -73,7 +81,11 @@ crates/
     │   ├── util.rs            # Chebyshev evaluation, sin(pi x), Stirling correction
     │   ├── gamma.rs           # gamma, gammaln, loggamma, gammasgn, factorial
     │   ├── digamma.rs         # digamma, polygamma
-    │   └── beta.rs            # beta, betaln, binom
+    │   ├── beta.rs            # beta, betaln, binom
+    │   ├── erf.rs             # error functions and inverses
+    │   ├── incomplete_gamma.rs
+    │   ├── incomplete_beta.rs
+    │   └── array.rs           # elementwise and broadcasting versions
     ├── tests/                 # reference, edge-case and random-input tests
     │   └── data/*.csv         # generated reference data
     └── benches/

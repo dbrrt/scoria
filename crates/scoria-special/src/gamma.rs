@@ -91,6 +91,11 @@ pub(crate) fn gammaln_f64(x: f64) -> f64 {
     }
 }
 
+/// ln(gamma(1 + a)) for 0 <= a <= 1, with relative accuracy for tiny a.
+pub(crate) fn gammaln_1p(a: f64) -> f64 {
+    a * (a - 1.0) * chebyshev(&LGAMMA_1_2, 1.0, 2.0, 1.0 + a)
+}
+
 pub(crate) fn gammasgn_f64(x: f64) -> f64 {
     if x == 0.0 {
         1.0_f64.copysign(x)

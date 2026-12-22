@@ -40,13 +40,25 @@ cargo add --git https://github.com/dbrrt/scoria scoria-special
 
 - SciPy's function names, so existing knowledge carries over.
 - Every function is tested against high-precision reference values, with its accuracy in the docs.
-- `f64` and `f32` through the same functions.
+- Single values and `ndarray` arrays, in `f64` and `f32`.
+- Small tail probabilities keep their digits instead of rounding to zero.
 - Bad input returns NaN or infinity and never panics.
 - Pure Rust, with no C or Fortran to install.
 
 ## Usage
 
-The gamma family is ready. Error functions, incomplete gamma and beta, and array support come next.
+Every function takes `f64` or `f32`. The same names in `scoria_special::array` take `ndarray` arrays and broadcast like NumPy.
+
+```rust
+use ndarray::{array, aview0};
+use scoria_special::array::gammainc;
+
+fn main() -> Result<(), scoria_special::Error> {
+    let p = gammainc(&aview0(&2.0), &array![0.5, 1.0, 2.0])?;
+    println!("{p:.4}"); // [0.0902, 0.2642, 0.5940]
+    Ok(())
+}
+```
 
 | Name | What it does |
 | --- | --- |
@@ -60,6 +72,13 @@ The gamma family is ready. Error functions, incomplete gamma and beta, and array
 | `betaln(a, b)` | Logarithm of the absolute value of beta |
 | `factorial(n)` | Factorial of an integer |
 | `binom(n, k)` | Binomial coefficient, for real `n` and `k` |
+| `erf(x)`, `erfc(x)` | Error function and its complement |
+| `erfcx(x)` | `erfc(x)` scaled by `exp(x²)` |
+| `erfinv(p)`, `erfcinv(q)` | Inverses of `erf` and `erfc` |
+| `gammainc(a, x)`, `gammaincc(a, x)` | Regularized incomplete gamma, lower and upper |
+| `gammaincinv(a, p)`, `gammainccinv(a, q)` | Their inverses in `x` |
+| `betainc(a, b, x)`, `betaincc(a, b, x)` | Regularized incomplete beta and its complement |
+| `betaincinv(a, b, p)`, `betainccinv(a, b, q)` | Their inverses in `x` |
 
 A few edge cases [differ from SciPy](specs/001-special-functions/research.md#differences-from-scipy-observed-in-1181).
 

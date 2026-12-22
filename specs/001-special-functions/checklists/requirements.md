@@ -14,7 +14,7 @@
 ## Requirement Completeness
 
 - [x] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -34,5 +34,4 @@
 - Items marked incomplete require spec updates before `/speckit-clarify` or `/speckit-plan`
 - Accepted exceptions: the product is a Rust numerical library, so function names, f32/f64 and
   compile-time checks are user-facing requirements, and the readers are developers.
-- Open: the numeric bounds of the "core" and "extended" accuracy regions are left to the plan, so
-  FR-002 is not fully testable until they are set.
+- The numeric bounds of the accuracy regions are in plan.md.

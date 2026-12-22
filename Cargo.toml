@@ -13,6 +13,7 @@ publish = false
 [workspace.dependencies]
 scoria-core = { path = "crates/scoria-core" }
 criterion = "0.8.2"
+ndarray = "0.17.2"
 
 [workspace.lints.rust]
 missing_docs = "warn"

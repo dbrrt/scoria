@@ -1,8 +1,8 @@
 //! Beta function, its logarithm, and binomial coefficients.
 
 use crate::digamma::digamma_f64;
-use crate::gamma::{LN_SQRT_2PI, gamma_f64, gammaln_f64, gammasgn_f64};
-use crate::util::{is_gamma_pole, stirling_correction};
+use crate::gamma::{LN_SQRT_2PI, gamma_f64, gammaln_1p, gammaln_f64, gammasgn_f64};
+use crate::util::{is_gamma_pole, ln_1p_minus, stirling_correction, stirling_difference};
 use scoria_core::Real;
 
 /// Arguments from here on use the Stirling form.
@@ -21,12 +21,29 @@ fn gamma_quotient(a: f64, b: f64) -> f64 {
     gamma_f64(a) * (gamma_f64(b) / gamma_f64(sum)) * correction
 }
 
-/// ln(gamma(b) / gamma(a + b)) for a > 0 and b >= 10, without cancelling
+/// ln(gamma(b) / gamma(a + b)) for 0 < a <= b and b >= 10, without cancelling
 /// large logarithms.
 fn ln_gamma_ratio(a: f64, b: f64) -> f64 {
+    let ratio = a / b;
     let sum = a + b;
-    a - (b - 0.5) * (a / b).ln_1p() - a * sum.ln() + stirling_correction(b)
-        - stirling_correction(sum)
+    // Written so that every term is proportional to a when a is small.
+    0.5 * ratio.ln_1p() - b * ln_1p_minus(ratio) - a * sum.ln() + stirling_difference(a, b)
+}
+
+/// ln(a beta(a, b)) for a, b > 0. It keeps relative accuracy as a tends to 0,
+/// where a beta(a, b) tends to 1.
+pub(crate) fn ln_a_beta(a: f64, b: f64) -> f64 {
+    if a >= 1.0 {
+        return a.ln() + betaln_f64(a, b);
+    }
+    // gamma(b) / gamma(a + b) by recurrence up to b >= 10.
+    let (mut shifted, mut ln_ratio) = (b, 0.0);
+    while shifted < LARGE {
+        let ratio = a / shifted;
+        ln_ratio += if ratio.is_finite() { ratio.ln_1p() } else { a.ln() - shifted.ln() };
+        shifted += 1.0;
+    }
+    gammaln_1p(a) + ln_ratio + ln_gamma_ratio(a, shifted)
 }
 
 /// ln(beta(a, b)) for 10 <= a <= b.

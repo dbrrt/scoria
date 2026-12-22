@@ -15,16 +15,23 @@ fn same(got: f64, expected: f64) {
 
 #[test]
 fn nan_propagates() {
-    for f in [gamma, gammaln, loggamma, gammasgn, digamma] {
+    for f in [gamma, gammaln, loggamma, gammasgn, digamma, erf, erfc, erfcx, erfinv, erfcinv] {
         same(f(NAN), NAN);
     }
     for n in [0, 1, 2, 200] {
         same(polygamma(n, NAN), NAN);
     }
-    for f in [beta, betaln, binom] {
+    for f in [beta, betaln, binom, gammainc, gammaincc, gammaincinv, gammainccinv] {
         for x in [-1.0, 0.0, 1.0, 2.5, INF, NAN] {
             same(f(NAN, x), NAN);
             same(f(x, NAN), NAN);
+        }
+    }
+    for f in [betainc, betaincc, betaincinv, betainccinv] {
+        for x in [0.0, 0.5, 1.0, INF] {
+            same(f(NAN, x, 0.5), NAN);
+            same(f(x, NAN, 0.5), NAN);
+            same(f(x, x, NAN), NAN);
         }
     }
     assert!(gamma(f32::NAN).is_nan());
@@ -149,4 +156,126 @@ fn binom_special_values() {
     same(binom(1e-20, 1.0), 1e-20);
     let negative_k = binom(5.0_f64, -1.5);
     assert!((negative_k + 0.018_090_205_541_802_733).abs() < 1e-15, "{negative_k}");
+}
+
+#[test]
+fn error_function_special_values() {
+    same(erf(0.0), 0.0);
+    same(erf(-0.0), -0.0);
+    same(erf(INF), 1.0);
+    same(erf(-INF), -1.0);
+    same(erf(1e300), 1.0);
+    same(erfc(0.0), 1.0);
+    same(erfc(INF), 0.0);
+    same(erfc(-INF), 2.0);
+    same(erfc(30.0), 0.0);
+    same(erfcx(0.0), 1.0);
+    same(erfcx(INF), 0.0);
+    same(erfcx(-INF), INF);
+    same(erfcx(-30.0), INF);
+    same(erfinv(0.0), 0.0);
+    same(erfinv(-0.0), -0.0);
+    same(erfinv(1.0), INF);
+    same(erfinv(-1.0), -INF);
+    same(erfcinv(0.0), INF);
+    same(erfcinv(-0.0), INF);
+    same(erfcinv(1.0), 0.0);
+    same(erfcinv(2.0), -INF);
+    for x in [1.5, -1.5, INF, -INF] {
+        same(erfinv(x), NAN);
+    }
+    for x in [-0.1, 2.1, INF, -INF] {
+        same(erfcinv(x), NAN);
+    }
+    // The smallest positive input still has a finite inverse.
+    assert!((erfcinv(5e-324_f64) - 27.213).abs() < 0.01);
+}
+
+#[test]
+fn incomplete_gamma_special_values() {
+    // (a, x, P)
+    for (a, x, p) in [
+        (0.0, 1.0, 1.0),
+        (-0.0, 1.0, 1.0),
+        (0.0, INF, 1.0),
+        (1.0, 0.0, 0.0),
+        (1.0, -0.0, 0.0),
+        (1.0, INF, 1.0),
+        (INF, 1.0, 0.0),
+        (INF, 0.0, 0.0),
+        (1e300, 1.0, 0.0),
+        (1.0, 1e300, 1.0),
+    ] {
+        same(gammainc(a, x), p);
+        same(gammaincc(a, x), 1.0 - p);
+    }
+    for (a, x) in [(0.0, 0.0), (INF, INF), (-1.0, 1.0), (1.0, -1.0), (1.0, -INF), (-INF, 1.0)] {
+        same(gammainc(a, x), NAN);
+        same(gammaincc(a, x), NAN);
+    }
+    for a in [0.0, 2.0, INF] {
+        same(gammaincinv(a, 0.0), 0.0);
+        same(gammaincinv(a, 1.0), INF);
+        same(gammainccinv(a, 1.0), 0.0);
+        same(gammainccinv(a, 0.0), INF);
+    }
+    for (a, p) in [(0.0, 0.5), (INF, 0.5), (-1.0, 0.5), (2.0, 1.5), (2.0, -0.1), (2.0, INF)] {
+        same(gammaincinv(a, p), NAN);
+        same(gammainccinv(a, p), NAN);
+    }
+    // The true median is far below the smallest f64.
+    same(gammaincinv(1e-5, 0.5), 0.0);
+}
+
+#[test]
+fn incomplete_beta_special_values() {
+    // (a, b, x, I)
+    for (a, b, x, p) in [
+        (2.0, 3.0, 0.0, 0.0),
+        (2.0, 3.0, -0.0, 0.0),
+        (2.0, 3.0, 1.0, 1.0),
+        (0.0, 3.0, 0.5, 1.0),
+        (0.0, 3.0, 0.0, 0.0),
+        (2.0, 0.0, 0.5, 0.0),
+        (2.0, 0.0, 1.0, 1.0),
+        (INF, 2.0, 0.5, 0.0),
+        (INF, 2.0, 1.0, 1.0),
+        (2.0, INF, 0.5, 1.0),
+        (2.0, INF, 0.0, 0.0),
+        (0.0, INF, 0.5, 1.0),
+        (INF, 0.0, 0.5, 0.0),
+        (1e308, 1e308, 0.25, 0.0),
+        (1e308, 1e308, 0.75, 1.0),
+    ] {
+        same(betainc(a, b, x), p);
+        same(betaincc(a, b, x), 1.0 - p);
+    }
+    for (a, b, x) in [
+        (0.0, 0.0, 0.5),
+        (INF, INF, 0.5),
+        (-1.0, 3.0, 0.5),
+        (2.0, -1.0, 0.5),
+        (2.0, 3.0, 1.5),
+        (2.0, 3.0, -0.5),
+        (2.0, 3.0, INF),
+    ] {
+        same(betainc(a, b, x), NAN);
+        same(betaincc(a, b, x), NAN);
+    }
+    same(betaincinv(2.0, 3.0, 0.0), 0.0);
+    same(betaincinv(2.0, 3.0, 1.0), 1.0);
+    same(betainccinv(2.0, 3.0, 0.0), 1.0);
+    same(betainccinv(2.0, 3.0, 1.0), 0.0);
+    for (a, b, p) in [
+        (0.0, 3.0, 0.5),
+        (2.0, 0.0, 0.5),
+        (INF, 2.0, 0.5),
+        (2.0, INF, 0.5),
+        (-1.0, 2.0, 0.5),
+        (2.0, 3.0, 1.5),
+        (2.0, 3.0, -0.5),
+    ] {
+        same(betaincinv(a, b, p), NAN);
+        same(betainccinv(a, b, p), NAN);
+    }
 }

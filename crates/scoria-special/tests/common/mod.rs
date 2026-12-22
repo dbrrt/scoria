@@ -82,6 +82,35 @@ pub fn check(name: &str, targets: Targets, f: impl Fn(&[f64]) -> f64) {
     );
 }
 
+/// Checks an inverse. Where it is ill-conditioned, recovering the probability
+/// (the last argument) through the forward function is accepted instead.
+pub fn check_inverse(
+    name: &str,
+    targets: Targets,
+    inverse: impl Fn(&[f64]) -> f64,
+    forward: impl Fn(&[f64], f64) -> f64,
+) {
+    let mut round_trips = 0;
+    for row in load(name) {
+        let target = if row.core { targets.core } else { targets.extended };
+        let x = inverse(&row.args);
+        let direct = error(x, row.expected, false);
+        if direct <= target {
+            continue;
+        }
+        round_trips += 1;
+        let p = *row.args.last().unwrap();
+        let recovered = error(forward(&row.args, x), p, false);
+        assert!(
+            recovered <= target,
+            "{name}{:?}: got {x:e}, expected {:e}, round trip error {recovered:.2e}",
+            row.args,
+            row.expected
+        );
+    }
+    println!("{name}: {round_trips} points accepted by round trip");
+}
+
 /// Checks the f32 version at the dataset arguments rounded to f32.
 ///
 /// The f64 kernel supplies the expected value, because the dataset holds

@@ -9,6 +9,8 @@ The output is deterministic and is checked in.
 """
 
 import random
+from concurrent.futures import ProcessPoolExecutor
+from functools import cache, partial
 from pathlib import Path
 
 import mpmath as mp
@@ -30,6 +32,7 @@ def write(name, args, fn, points):
         seen.add(tuple(p))
         # The kernel receives the f64 argument, so evaluate exactly there.
         v = fn(*[mp.mpf(q) for q in p])
+        assert not mp.isnan(v), (name, p)
         if v != 0 and not (MIN_NORMAL <= abs(v) <= MAX):
             continue
         rows.append(",".join([*map(repr, p), repr(float(v)), region]))
@@ -163,6 +166,244 @@ def reference_data():
     )
 
 
+# --------------------------------------------- error and incomplete functions
+
+
+def lower_gamma(a, x):
+    """Regularized P(a, x) by its positive series, DLMF 8.11.4 with 8.2.4."""
+    term = total = mp.mpf(1)
+    n = 0
+    while term > total * mp.eps:
+        n += 1
+        term *= x / (a + n)
+        total += term
+    return mp.exp(a * mp.log(x) - x - mp.loggamma(a + 1)) * total
+
+
+@cache
+def gamma_tails(a, x):
+    """(P, Q). Digits are added until the smaller one is accurate too."""
+    a, x = mp.mpf(a), mp.mpf(x)
+    dps = 40
+    while True:
+        with mp.workdps(dps):
+            p = lower_gamma(a, x)
+            q = 1 - p
+            if q > mp.mpf(10) ** (30 - dps):
+                return p, q
+            if dps > 400:
+                return p, mp.mpf(0)
+        dps = min(2 * dps, 401)
+
+
+def lower_beta(a, b, x, y):
+    """Regularized I_x(a, b) by its positive series, DLMF 8.17.8."""
+    term = total = mp.mpf(1)
+    n = 0
+    while term > total * mp.eps or (a + b + n) * x > a + 1 + n:
+        term *= (a + b + n) * x / (a + 1 + n)
+        n += 1
+        total += term
+    log_beta = mp.loggamma(a) + mp.loggamma(b) - mp.loggamma(a + b)
+    return mp.exp(a * mp.log(x) + b * mp.log(y) - log_beta) / a * total
+
+
+@cache
+def beta_tails(a, b, x=None, odds=None):
+    """(I, 1 - I), summing the series on the side where it converges fast.
+
+    The point is x itself or odds = x / (1 - x). Solvers use the odds, which keep
+    every digit of 1 - x and give x + y = 1 at any working precision.
+    """
+    a, b = mp.mpf(a), mp.mpf(b)
+    dps = 50
+    while True:
+        with mp.workdps(dps):
+            if odds is not None:
+                x, y = odds / (1 + odds), 1 / (1 + odds)
+            else:
+                x = mp.mpf(x)
+                y = 1 - x
+            left = x < 0.3 or (y > 0.3 and x * (a + b) < a)
+            tail = lower_beta(a, b, x, y) if left else lower_beta(b, a, y, x)
+            other = 1 - tail
+            if other > mp.mpf(10) ** (30 - dps) or dps > 400:
+                other = max(other, mp.mpf(0))
+                return (tail, other) if left else (other, tail)
+        dps = min(2 * dps, 401)
+
+
+def solve(f, target, lo, hi):
+    """Root of ln f(e^t) = ln target for monotonic f: bisection, then secant."""
+    with mp.workdps(35):
+        log_target = mp.log(target)
+
+        def g(t):
+            v = f(mp.exp(t))
+            return mp.log(v) - log_target if v > 0 else -mp.inf
+
+        lo, hi = mp.mpf(lo), mp.mpf(hi)
+        rising = g(lo) < 0
+        assert rising != (g(hi) < 0), "root is not bracketed"
+        while hi - lo > mp.mpf("1e-3"):
+            mid = (lo + hi) / 2
+            if (g(mid) < 0) == rising:
+                lo = mid
+            else:
+                hi = mid
+        t0, t1, g0, g1 = lo, hi, g(lo), g(hi)
+        for _ in range(12):
+            if g1 == g0:
+                return mp.exp(t1)
+            t0, t1 = t1, t1 - g1 * (t1 - t0) / (g1 - g0)
+            g0, g1 = g1, g(t1)
+            if abs(t1 - t0) < mp.mpf("1e-24"):
+                return mp.exp(t1)
+        raise ArithmeticError(target)
+
+
+def erfcx_exact(x):
+    if x < 1000:
+        return mp.exp(x * x) * mp.erfc(x)
+    # Asymptotic series, DLMF 7.12.1. Twenty terms give over 100 digits here.
+    z = -1 / (2 * x * x)
+    return mp.fsum(mp.fac2(2 * k - 1) * z**k for k in range(20)) / (x * mp.sqrt(mp.pi))
+
+
+def erfc_inverse(q):
+    """Solve erfc(x) = q for 0 < q <= 1 by Newton on the logarithm."""
+    q = mp.mpf(q)
+    if q == 1:
+        return mp.mpf(0)
+    r2 = -mp.log(q)
+    x = mp.sqrt(r2) if q < 0.1 else (1 - q) * mp.sqrt(mp.pi) / 2
+    for _ in range(100):
+        e = mp.erfc(x)
+        step = (mp.log(e) + r2) * e * mp.sqrt(mp.pi) / 2 * mp.exp(x * x)
+        x += step
+        if abs(step) < mp.mpf(10) ** (-45) * abs(x):
+            return x
+    raise ArithmeticError(q)
+
+
+def erfinv_exact(p):
+    if abs(p) < 1e-20:
+        # 1 - |p| would lose p. The next term is smaller by a factor of p^2.
+        return p * mp.sqrt(mp.pi) / 2
+    return mp.sign(p) * erfc_inverse(1 - abs(p))
+
+
+def erfcinv_exact(q):
+    return erfc_inverse(q) if q <= 1 else -erfc_inverse(2 - q)
+
+
+def error_function_data():
+    r = random.Random("erf")
+    signed = lambda xs: [x if r.random() < 0.5 else -x for x in xs]
+    small = signed(logspaced(r, -300, -2, 60))
+    write("erf", ["x"], mp.erf, tag("core", uniform(r, -6, 6, 250) + [0.5, 1.0, -1.0]) + tag("extended", small))
+    write(
+        "erfc",
+        ["x"],
+        mp.erfc,
+        tag("core", uniform(r, -6, 20, 300) + [0.5, 1.0, 2.0, 4.0, 8.0, 10.0])
+        + tag("extended", uniform(r, 20, 26.5, 100) + small),
+    )
+    write(
+        "erfcx",
+        ["x"],
+        erfcx_exact,
+        tag("core", uniform(r, -5, 10, 250) + logspaced(r, 0, 3, 100) + [0.5, 1.0, 8.0, 50.0])
+        + tag("extended", uniform(r, -26, -5, 60) + logspaced(r, 3, 300, 40) + small),
+    )
+    write(
+        "erfinv",
+        ["p"],
+        erfinv_exact,
+        tag("core", uniform(r, -1, 1, 250) + signed([1 - x for x in logspaced(r, -6, -1, 60)]) + [0.5, -0.5])
+        + tag("extended", signed([1 - x for x in logspaced(r, -15.9, -6, 60)]) + small),
+    )
+    write(
+        "erfcinv",
+        ["q"],
+        erfcinv_exact,
+        tag("core", uniform(r, 0, 2, 200) + logspaced(r, -10, 0, 100) + [2 - x for x in logspaced(r, -10, 0, 40)])
+        + tag("extended", logspaced(r, -307, -10, 100) + [1e-300, 1e-307]),
+    )
+
+
+def around(r, center, sd, k):
+    """A positive point within k standard deviations of the center."""
+    return max(center * 1e-3, center + r.uniform(-k, k) * sd)
+
+
+def incomplete_gamma_data():
+    r = random.Random("gammainc")
+    core = list(zip(logspaced(r, -2, 2, 150), logspaced(r, -2, 2, 150)))
+    core += [(a, around(r, a, a**0.5, 6)) for a in logspaced(r, 0, 2, 150)]
+    core += [(1.0, 1.0), (1.0, 50.0), (0.5, 1.5), (100.0, 100.0), (99.9, 101.0), (1.0, 1.5)]
+    wide = list(zip(logspaced(r, -10, -2, 60), logspaced(r, -10, 1, 60)))
+    wide += [(a, around(r, a, a**0.5, 25)) for a in logspaced(r, 2, 6, 100)]
+    wide += [(a, a * 10.0 ** r.uniform(-1, 0.5)) for a in logspaced(r, 1, 2.5, 40)]
+    points = tag("core", core) + tag("extended", wide)
+    # The series is ours, so confirm it against mpmath's own implementation.
+    for a, x in core[:40]:
+        assert abs(gamma_tails(a, x)[0] / mp.gammainc(a, 0, x, regularized=True) - 1) < 1e-25
+    write("gammainc", ["a", "x"], lambda a, x: gamma_tails(a, x)[0], points)
+    write("gammaincc", ["a", "x"], lambda a, x: gamma_tails(a, x)[1], points)
+
+
+def incomplete_beta_data():
+    r = random.Random("betainc")
+    near = lambda a, b, k: min(1 - 1e-9, around(r, a / (a + b), (a * b / (a + b + 1)) ** 0.5 / (a + b), k))
+    core = list(zip(logspaced(r, -2, 2, 150), logspaced(r, -2, 2, 150), uniform(r, 0, 1, 150)))
+    core += [(a, b, near(a, b, 5)) for a, b in zip(logspaced(r, 0, 2, 150), logspaced(r, 0, 2, 150))]
+    core += [(2.0, 3.0, 0.5), (0.5, 0.5, 0.5), (100.0, 100.0, 0.5), (1.0, 1.0, 0.25)]
+    wide = list(zip(logspaced(r, -10, -2, 40), logspaced(r, -2, 2, 40), logspaced(r, -8, -0.01, 40)))
+    wide += [(b, a, 1 - x) for a, b, x in wide]
+    wide += [(a, b, near(a, b, 20)) for a, b in zip(logspaced(r, 0, 5, 60), logspaced(r, 0, 5, 60))]
+    wide += [(a, b, near(a, b, 20)) for a, b in zip(logspaced(r, 2, 5, 60), logspaced(r, 2, 5, 60))]
+    points = tag("core", core) + tag("extended", wide)
+    for a, b, x in core[:40]:
+        assert abs(beta_tails(a, b, x)[0] / mp.betainc(a, b, 0, x, regularized=True) - 1) < 1e-25
+    write("betainc", ["a", "b", "x"], lambda a, b, x: beta_tails(a, b, x)[0], points)
+    write("betaincc", ["a", "b", "x"], lambda a, b, x: beta_tails(a, b, x)[1], points)
+
+
+def probabilities(r, n):
+    return uniform(r, 0, 1, n // 2) + logspaced(r, -10, 0, n - n // 2)
+
+
+def inverse_gamma_data(name, side):
+    r = random.Random("gammaincinv")
+    core = list(zip(logspaced(r, -0.5, 2, 160), probabilities(r, 160))) + [(2.0, 0.5), (1.0, 0.5)]
+    wide = list(zip(logspaced(r, -1.5, 3.5, 50), logspaced(r, -100, -5, 50)))
+    points = tag("core", core) + tag("extended", wide)
+    write(name, ["a", "p"], lambda a, p: solve(lambda x: gamma_tails(a, x)[side], p, *log_bracket(a, 1 - p if side else p)), points)
+
+
+def log_bracket(a, lower):
+    """ln x bounds for P(a, x) = lower, using P(a, x) <= x^a / gamma(a + 1)."""
+    return (mp.log(lower) + mp.loggamma(a + 1)) / a - 1, mp.log(a + 60 * mp.sqrt(a) + 300)
+
+
+def inverse_beta_data(name, side):
+    r = random.Random("betaincinv")
+    core = list(zip(logspaced(r, -0.3, 2, 150), logspaced(r, -0.3, 2, 150), probabilities(r, 150)))
+    core += [(2.0, 3.0, 0.5), (0.5, 0.5, 0.25)]
+    wide = list(zip(logspaced(r, -0.5, 3, 50), logspaced(r, -0.5, 3, 50), logspaced(r, -60, -5, 50)))
+    points = tag("core", core) + tag("extended", wide)
+
+    def inverse(a, b, p):
+        # Solve for the odds x / (1 - x), so that both ends stay accurate.
+        tail = lambda odds: beta_tails(a, b, odds=odds)[side]
+        bound = 10 + mp.log(a + b + 1) + abs(mp.log(p)) / min(a, b)
+        odds = solve(tail, p, -bound, bound)
+        return odds / (1 + odds)
+
+    write(name, ["a", "b", "p"], inverse, points)
+
+
 # ------------------------------------------------------------------ coefficients
 
 
@@ -202,9 +443,48 @@ def coefficients():
         f"/// Remainder of the root after `DIGAMMA_ROOT_HI`.\npub(crate) const DIGAMMA_ROOT_LO: f64 = {float(root - mp.mpf(hi))!r};\n",
         rust_array("FACTORIAL", "n! for every n that fits in f64.", [mp.factorial(n) for n in range(171)]),
     ]
+    erf_ratio = lambda z: mp.erf(mp.sqrt(z)) / mp.sqrt(z)
+    doc = "Chebyshev series of erf(x) / x in x^2 on [0, 1]."
+    parts.append(rust_array("ERF_0_1", doc, chebyshev(erf_ratio, 0, 1)))
+    for name, lo, up in [("HALF_1", "0.5", 1), ("1_2", 1, 2), ("2_4", 2, 4), ("4_8", 4, 8)]:
+        doc = f"Chebyshev series of erfcx(x) on [{lo}, {up}]."
+        parts.append(rust_array(f"ERFCX_{name}", doc, chebyshev(erfcx_exact, lo, up)))
+    doc = "Chebyshev series of x erfcx(x) in 1 / x^2 on [0, 1/64]."
+    parts.append(rust_array("ERFCX_TAIL", doc, chebyshev(lambda z: erfcx_exact(1 / mp.sqrt(z)) / mp.sqrt(z), 0, mp.mpf(1) / 64)))
+    erfinv_ratio = lambda z: erfinv_exact(mp.sqrt(z)) / mp.sqrt(z)
+    doc = "Chebyshev series of erfinv(p) / p in p^2 on [0, 1/4]."
+    parts.append(rust_array("ERFINV_CENTER", doc, chebyshev(erfinv_ratio, 0, 0.25)))
+    tail = lambda s: erfc_inverse(mp.exp(-s * s))
+    for name, lo, up in [("0", "0.8", "1.6"), ("1", "1.6", "3.2"), ("2", "3.2", "8"), ("3", 8, 28)]:
+        doc = f"Chebyshev series of erfcinv(exp(-s^2)) in s on [{lo}, {up}]."
+        parts.append(rust_array(f"ERFCINV_{name}", doc, chebyshev(tail, lo, up)))
+    # Gauss-Legendre rule, DLMF 3.5.
+    n = 16
+    # Exactly one root lies between each pair of bounds.
+    bounds = [mp.cos(mp.pi * (k + mp.mpf(1) / 2) / (n + mp.mpf(1) / 2)) for k in range(n // 2)] + [0]
+    pairs = zip(bounds[1:], bounds)
+    nodes = [mp.findroot(lambda x: mp.legendre(n, x), pair, solver="anderson") for pair in pairs]
+    weights = [2 * (1 - x * x) / (n * mp.legendre(n - 1, x)) ** 2 for x in nodes]
+    # The rule must integrate x^(2j) exactly for 2j < 2n.
+    for j in range(n):
+        assert abs(2 * mp.fsum(w * x ** (2 * j) for x, w in zip(nodes, weights)) - mp.mpf(2) / (2 * j + 1)) < 1e-40
+    parts.append(rust_array("GAUSS_NODES", "Positive nodes of the 16-point Gauss-Legendre rule.", nodes))
+    parts.append(rust_array("GAUSS_WEIGHTS", "Weights for `GAUSS_NODES`.", weights))
     (SPECIAL / "src" / "coefficients.rs").write_text("\n".join(parts))
 
 
 if __name__ == "__main__":
-    reference_data()
-    coefficients()
+    jobs = [
+        reference_data,
+        error_function_data,
+        incomplete_gamma_data,
+        incomplete_beta_data,
+        partial(inverse_gamma_data, "gammaincinv", 0),
+        partial(inverse_gamma_data, "gammainccinv", 1),
+        partial(inverse_beta_data, "betaincinv", 0),
+        partial(inverse_beta_data, "betainccinv", 1),
+        coefficients,
+    ]
+    with ProcessPoolExecutor(max_workers=len(jobs)) as pool:
+        for future in [pool.submit(job) for job in jobs]:
+            future.result()

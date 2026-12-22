@@ -33,33 +33,33 @@
 
 ## Phase 4: User Story 2 - Error functions (P2)
 
-- [ ] T017 [US2] Set region bounds in plan.md and generate reference data for five functions
-- [ ] T018 [US2] Write failing reference, edge-case, round-trip and random-input tests
-- [ ] T019 [US2] Implement erf, erfc, erfcx in crates/scoria-special/src/erf.rs
-- [ ] T020 [US2] Implement erfinv, erfcinv in crates/scoria-special/src/erf.rs
-- [ ] T021 [US2] Add documentation and benchmarks
+- [x] T017 [US2] Set region bounds in plan.md and generate reference data for five functions
+- [x] T018 [US2] Write failing reference, edge-case, round-trip and random-input tests
+- [x] T019 [US2] Implement erf, erfc, erfcx in crates/scoria-special/src/erf.rs
+- [x] T020 [US2] Implement erfinv, erfcinv in crates/scoria-special/src/erf.rs
+- [x] T021 [US2] Add documentation and benchmarks
 
 ## Phase 5: User Story 3 - Incomplete gamma and beta (P3)
 
-- [ ] T022 [US3] Set region bounds in plan.md and generate reference data for eight functions
-- [ ] T023 [US3] Write failing reference, edge-case, round-trip and random-input tests
-- [ ] T024 [P] [US3] Implement gammainc, gammaincc in crates/scoria-special/src/gammainc.rs
-- [ ] T025 [P] [US3] Implement betainc, betaincc in crates/scoria-special/src/betainc.rs
-- [ ] T026 [US3] Implement gammaincinv, gammainccinv in crates/scoria-special/src/gammainc.rs
-- [ ] T027 [US3] Implement betaincinv, betainccinv in crates/scoria-special/src/betainc.rs
-- [ ] T028 [US3] Add documentation, benchmarks and the six distribution examples (SC-006)
+- [x] T022 [US3] Set region bounds in plan.md and generate reference data for eight functions
+- [x] T023 [US3] Write failing reference, edge-case, round-trip and random-input tests
+- [x] T024 [P] [US3] Implement gammainc, gammaincc in crates/scoria-special/src/incomplete_gamma.rs
+- [x] T025 [P] [US3] Implement betainc, betaincc in crates/scoria-special/src/incomplete_beta.rs
+- [x] T026 [US3] Implement gammaincinv, gammainccinv in crates/scoria-special/src/incomplete_gamma.rs
+- [x] T027 [US3] Implement betaincinv, betainccinv in crates/scoria-special/src/incomplete_beta.rs
+- [x] T028 [US3] Add documentation, benchmarks and the six distribution examples (SC-006)
 
 ## Phase 6: User Story 4 - Arrays (P4)
 
-- [ ] T029 [US4] Write failing shape, broadcasting, error and scalar-equality tests
-- [ ] T030 [US4] Add the shared error type to crates/scoria-core/src/error.rs
-- [ ] T031 [US4] Implement elementwise and broadcasting application in crates/scoria-special/src/array.rs
-- [ ] T032 [US4] Add documentation and benchmarks
+- [x] T029 [US4] Write failing shape, broadcasting, error and scalar-equality tests
+- [x] T030 [US4] Add the shared error type to crates/scoria-core/src/error.rs
+- [x] T031 [US4] Implement elementwise and broadcasting application in crates/scoria-special/src/array.rs
+- [x] T032 [US4] Add documentation and benchmarks
 
 ## Phase 7: Polish
 
-- [ ] T033 Write README.md with a first example (SC-005) and the list of SciPy differences
-- [ ] T034 Run quickstart.md from a clean checkout
+- [x] T033 Write README.md with a first example (SC-005) and the list of SciPy differences
+- [x] T034 Run quickstart.md from a clean checkout
 
 ## Dependencies
 

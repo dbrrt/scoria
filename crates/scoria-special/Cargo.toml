@@ -12,6 +12,7 @@ publish.workspace = true
 bench = false
 
 [dependencies]
+ndarray.workspace = true
 scoria-core.workspace = true
 
 [dev-dependencies]
@@ -19,6 +20,18 @@ criterion.workspace = true
 
 [[bench]]
 name = "gamma_family"
+harness = false
+
+[[bench]]
+name = "error_functions"
+harness = false
+
+[[bench]]
+name = "incomplete_functions"
+harness = false
+
+[[bench]]
+name = "arrays"
 harness = false
 
 [lints]

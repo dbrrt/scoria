@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::{Targets, check, check_f32};
+use common::{Targets, check, check_f32, check_inverse};
 use scoria_special::*;
 
 const fn targets(core: f64, extended: f64, has_zeros: bool) -> Targets {
@@ -42,12 +42,19 @@ mod against_mpmath {
         loggamma: targets(1e-14, 1e-12, true);
         gammasgn: targets(0.0, 0.0, false);
         digamma: targets(1e-14, 1e-12, true);
+        erf: targets(1e-14, 1e-13, false);
+        erfc: targets(1e-14, 1e-13, false);
+        erfcx: targets(1e-14, 1e-13, false);
+        erfinv: targets(1e-14, 1e-13, false);
+        erfcinv: targets(1e-14, 1e-13, false);
     }
 
     binary! {
         beta: targets(1e-14, 1e-12, false);
         betaln: targets(1e-14, 1e-12, true);
         binom: targets(1e-14, 1e-12, false);
+        gammainc: targets(1e-12, 1e-10, false);
+        gammaincc: targets(1e-12, 1e-10, false);
     }
 }
 
@@ -74,4 +81,51 @@ fn log_gamma_keeps_relative_accuracy_near_its_zeros() {
     let expected = -std::f64::consts::EULER_GAMMA * d + 0.822_467_033_424_113_2 * d * d;
     let got = gammaln(1.0 + d);
     assert!(((got - expected) / expected).abs() < 1e-14, "{got:e} vs {expected:e}");
+}
+
+#[test]
+fn betainc_reference() {
+    check("betainc", targets(1e-12, 1e-10, false), |a| betainc(a[0], a[1], a[2]));
+    check("betaincc", targets(1e-12, 1e-10, false), |a| betaincc(a[0], a[1], a[2]));
+    check_f32("betainc", false, |a| betainc(a[0], a[1], a[2]), |a| betainc(a[0], a[1], a[2]));
+    check_f32("betaincc", false, |a| betaincc(a[0], a[1], a[2]), |a| betaincc(a[0], a[1], a[2]));
+}
+
+#[test]
+fn incomplete_inverses() {
+    let t = || targets(1e-11, 1e-9, false);
+    check_f32("gammaincinv", false, |a| gammaincinv(a[0], a[1]), |a| gammaincinv(a[0], a[1]));
+    check_f32("gammainccinv", false, |a| gammainccinv(a[0], a[1]), |a| gammainccinv(a[0], a[1]));
+    check_f32(
+        "betaincinv",
+        false,
+        |a| betaincinv(a[0], a[1], a[2]),
+        |a| betaincinv(a[0], a[1], a[2]),
+    );
+    check_f32(
+        "betainccinv",
+        false,
+        |a| betainccinv(a[0], a[1], a[2]),
+        |a| betainccinv(a[0], a[1], a[2]),
+    );
+    check_inverse("gammaincinv", t(), |a| gammaincinv(a[0], a[1]), |a, x| gammainc(a[0], x));
+    check_inverse("gammainccinv", t(), |a| gammainccinv(a[0], a[1]), |a, x| gammaincc(a[0], x));
+    check_inverse(
+        "betaincinv",
+        t(),
+        |a| betaincinv(a[0], a[1], a[2]),
+        |a, x| betainc(a[0], a[1], x),
+    );
+    check_inverse(
+        "betainccinv",
+        t(),
+        |a| betainccinv(a[0], a[1], a[2]),
+        |a, x| betaincc(a[0], a[1], x),
+    );
+}
+
+#[test]
+fn erfcinv_round_trip_in_the_far_tail() {
+    let x: f64 = erfcinv(1e-300);
+    assert!((erfc(x) / 1e-300 - 1.0).abs() < 1e-12, "{x}");
 }

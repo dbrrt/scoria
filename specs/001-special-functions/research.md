@@ -18,6 +18,26 @@
   arguments, which avoids cancelling large logarithms.
 - **binom**: exact integer arithmetic while it fits, then products; beta for real k.
 
+## Error functions
+- **erf**: Chebyshev fit in x^2 below 1. **erfcx**: fits on dyadic intervals, then in 1/x^2.
+  **erfc**: erfcx times exp(-x^2), with x split so that x^2 is not rounded.
+- **Inverses**: direct fits, in sqrt(-ln q) for the tails. No iteration is needed.
+
+## Incomplete functions
+- **Small and moderate parameters**: series and continued fractions (DLMF 8.7, 8.9, 8.11, 8.17;
+  Didonato and Morris 1992, eq. 9, implemented from the paper's formula).
+- **Parameters from 100 up**: Gauss-Legendre integration of the tail outwards from x. The cost is
+  fixed, while the series need about sqrt(a) terms.
+- **Tiny a**: the complement has its own formula with the leading 1 removed, because 1 - P loses it.
+- **Inverses**: bracketed Newton steps on the logarithm of the smaller tail.
+- **Alternatives**: Temme's uniform expansion (faster for large parameters, but it needs tables of
+  derived coefficients); revisit if benchmarks show a need.
+
+## Arrays
+- **Decision**: a separate `array` module with the scalar names, on `ndarray` 0.17's `ArrayRef`.
+- **Alternatives**: one generic function for scalars and arrays (harder to read in errors and docs);
+  an extension trait (does not fit functions of several arrays).
+
 ## Single precision
 - **Decision**: evaluate in f64 and round to f32.
 - **Alternatives**: separate f32 kernels (faster, but twice the code to validate; revisit with
