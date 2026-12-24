@@ -102,7 +102,7 @@ fn main() -> Result<(), scoria_special::Error> {
 | `lambertw`, `owens_t`, `kolmogorov`, `kolmogi` | Lambert W, Owen's T, Kolmogorov distribution |
 | `array::logsumexp`, `array::softmax`, `array::log_softmax` | Reductions over all elements of an array |
 
-Some edge cases differ from SciPy: see the notes on the [first](specs/001-special-functions/research.md#differences-from-scipy-observed-in-1181) and [second](specs/002-more-special-functions/research.md#differences-from-scipy-observed-in-1181) set of functions.
+Some edge cases differ from SciPy: see the notes on the [first](https://github.com/dbrrt/scoria/blob/ff700a1/specs/001-special-functions/research.md#differences-from-scipy-observed-in-1181) and [second](https://github.com/dbrrt/scoria/blob/ff700a1/specs/002-more-special-functions/research.md#differences-from-scipy-observed-in-1181) set of functions.
 
 ## Benchmark
 

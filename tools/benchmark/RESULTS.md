@@ -147,8 +147,8 @@ Scoria's factorial is a table lookup, while SciPy's evaluates gamma.
 ## Accuracy
 
 Largest error against the mpmath reference data. The regions are defined in the
-plans of features [001](../../specs/001-special-functions/plan.md#accuracy-regions) and
-[002](../../specs/002-more-special-functions/plan.md#accuracy-regions). Errors are relative, or
+plans of features [001](https://github.com/dbrrt/scoria/blob/ff700a1/specs/001-special-functions/plan.md#accuracy-regions) and
+[002](https://github.com/dbrrt/scoria/blob/ff700a1/specs/002-more-special-functions/plan.md#accuracy-regions). Errors are relative, or
 absolute below 1 for betaln, digamma, gammaln, loggamma, polygamma. For oscillating functions of
 feature 002 they are relative to the local amplitude. Of functions with several results, only
 the first is compared.

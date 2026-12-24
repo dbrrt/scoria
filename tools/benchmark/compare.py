@@ -355,8 +355,8 @@ def main():
         return
     print("\n## Accuracy\n")
     print("Largest error against the mpmath reference data. The regions are defined in the")
-    print("plans of features [001](../../specs/001-special-functions/plan.md#accuracy-regions) and")
-    print("[002](../../specs/002-more-special-functions/plan.md#accuracy-regions). Errors are relative, or")
+    print("plans of features [001](https://github.com/dbrrt/scoria/blob/ff700a1/specs/001-special-functions/plan.md#accuracy-regions) and")
+    print("[002](https://github.com/dbrrt/scoria/blob/ff700a1/specs/002-more-special-functions/plan.md#accuracy-regions). Errors are relative, or")
     print(f"absolute below 1 for {', '.join(sorted(HAS_ZEROS))}. For oscillating functions of")
     print("feature 002 they are relative to the local amplitude. Of functions with several results, only")
     print("the first is compared.")
