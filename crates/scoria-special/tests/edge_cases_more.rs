@@ -501,3 +501,22 @@ fn extreme_arguments_finish() {
     same(hurwitz_zeta(1e300, 4e299), 0.0);
     assert!(agm(5e-324, 1.5e-323) >= 0.0);
 }
+
+#[test]
+fn ndtri_exp_is_continuous_between_its_methods() {
+    // The method changes at -1.4 and -780.
+    for y in [-1.4_f64, -780.0] {
+        let (above, below) = (ndtri_exp(y * (1.0 - 1e-15)), ndtri_exp(y * (1.0 + 1e-15)));
+        assert!((above / below - 1.0).abs() < 1e-13, "{y}: {above:e} {below:e}");
+    }
+}
+
+#[test]
+fn stdtrit_round_trips_where_its_start_changes() {
+    for df in [2.9_f64, 3.0, 5.0, 30.0, 1e4] {
+        for p in [1e-200, 1e-12, 1e-3, 0.04, 0.3, 0.49, 0.499_999] {
+            let back = stdtr(df, stdtrit(df, p));
+            assert!((back / p - 1.0).abs() < 1e-11, "df {df}, p {p:e}: {back:e}");
+        }
+    }
+}

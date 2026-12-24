@@ -141,10 +141,24 @@ const ATANH: [f64; 17] = {
     terms
 };
 
+/// ln(1 + x), as accurate as `f64::ln_1p` to about a rounding error but much
+/// faster on common platforms.
+pub(crate) fn ln_1p(x: f64) -> f64 {
+    let sum = 1.0 + x;
+    if sum == 1.0 || !(sum > 0.0 && sum < f64::INFINITY) {
+        // Tiny, or outside the domain, or infinite.
+        return if sum == 1.0 { x } else { x.ln_1p() };
+    }
+    // The rounding error of the sum (Knuth's two-sum), to first order.
+    let one = sum - x;
+    let lost = (1.0 - one) + (x - (sum - one));
+    sum.ln() + lost / sum
+}
+
 /// ln(1 + u) - u for u > -1, without cancellation near 0.
 pub(crate) fn ln_1p_minus(u: f64) -> f64 {
     if !(-0.5..=1.0).contains(&u) {
-        return u.ln_1p() - u;
+        return ln_1p(u) - u;
     }
     // ln(1 + u) = 2 atanh(s) and 2s - u = -u s, where |s| <= 1/3.
     let s = u / (2.0 + u);
@@ -250,8 +264,8 @@ pub(crate) fn halley(step: f64, slope: f64, curvature: f64, bend: f64) -> (f64, 
 ///
 /// `step(x)` returns the Newton step in ln x and `converged`. The step is
 /// positive if the root lies above x, or infinite if only the direction is
-/// known. A step below `converged`
-/// ends the search after it is applied, since convergence is at least quadratic.
+/// known. A step below `converged` ends the search after it is applied, since
+/// convergence is at least quadratic.
 pub(crate) fn solve_log_newton(start: f64, step: impl Fn(f64) -> (f64, f64)) -> f64 {
     const MAX_STEPS: u32 = 200;
     let (mut low, mut high) = (0.0_f64, f64::INFINITY);
@@ -296,7 +310,7 @@ pub(crate) fn normal_quantile(p: f64, q: f64) -> f64 {
 
 /// ln(p) where p + q = 1 and the smaller of the two is exact.
 pub(crate) fn ln_from_pair(p: f64, q: f64) -> f64 {
-    if p <= q { p.ln() } else { (-q).ln_1p() }
+    if p <= q { p.ln() } else { ln_1p(-q) }
 }
 
 #[cfg(test)]
