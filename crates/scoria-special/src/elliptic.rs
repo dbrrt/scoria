@@ -4,10 +4,12 @@
 //! of real or complex elliptic integrals", Numerical Algorithms 10 (1995), and
 //! DLMF 19.36.
 
-use crate::coefficients_more::{ELLIPE_0, ELLIPE_1, ELLIPE_LOG, ELLIPK_0, ELLIPK_1};
+use crate::coefficients_more::{
+    ELLIPE_1, ELLIPE_LANDEN, ELLIPE_LOG, ELLIPK_1, ELLIPK_LANDEN, ELLIPK_LOG,
+};
 use crate::util::{fitted, real_functions};
 use scoria_core::Real;
-use std::f64::consts::{FRAC_PI_2, PI};
+use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 /// Deviations from the mean below this make the series below accurate.
 const SERIES_RANGE: f64 = 0.005;
@@ -236,25 +238,39 @@ fn agm_f64(a: f64, b: f64) -> f64 {
     0.5 * a + 0.5 * b
 }
 
+/// Between this and its reciprocal, one Landen step leaves a small modulus.
+const LANDEN_MIN: f64 = 0.0625;
+
+/// k' = sqrt(p) and the squared modulus after an ascending Landen step from
+/// m = 1 - p (DLMF 19.8.12), which is at most 0.36 from LANDEN_MIN to its
+/// reciprocal.
+fn landen(p: f64) -> (f64, f64) {
+    let root = p.sqrt();
+    let modulus = (1.0 - p) / ((1.0 + root) * (1.0 + root));
+    (root, modulus * modulus)
+}
+
+/// A polynomial fitted on [0, LANDEN_MIN].
+fn end_fit(coefficients: &[f64], p: f64) -> f64 {
+    fitted(coefficients, 0.0, LANDEN_MIN, p)
+}
+
 pub(crate) fn ellipkm1_f64(p: f64) -> f64 {
-    if p.is_nan() || p < 0.0 {
+    if (LANDEN_MIN..=1.0 / LANDEN_MIN).contains(&p) {
+        let (root, z) = landen(p);
+        // The constant term stands apart to make m = 0 exact.
+        (PI + z * fitted(&ELLIPK_LANDEN, 0.0, 0.36, z)) / (1.0 + root)
+    } else if p.is_nan() || p < 0.0 {
         f64::NAN
     } else if p == 0.0 {
         f64::INFINITY
     } else if p > 1.0 {
         // DLMF 19.7.2 for negative m.
         if p == f64::INFINITY { 0.0 } else { ellipkm1_f64(1.0 / p) / p.sqrt() }
-    } else if p > 0.5 {
-        half_fit(&ELLIPK_0, 1.0 - p)
     } else {
         // DLMF 19.12.1 has the logarithm.
-        half_fit(&ELLIPK_1, p) - p.ln() / PI * half_fit(&ELLIPK_0, p)
+        end_fit(&ELLIPK_1, p) - p.ln() * end_fit(&ELLIPK_LOG, p)
     }
-}
-
-/// A polynomial fitted on [0, 1/2].
-fn half_fit(coefficients: &[f64], x: f64) -> f64 {
-    fitted(coefficients, 0.0, 0.5, x)
 }
 
 fn ellipk_f64(m: f64) -> f64 {
@@ -263,7 +279,11 @@ fn ellipk_f64(m: f64) -> f64 {
 
 fn ellipe_f64(m: f64) -> f64 {
     let p = 1.0 - m;
-    if p.is_nan() || p < 0.0 {
+    if (LANDEN_MIN..=1.0 / LANDEN_MIN).contains(&p) {
+        // Ivory's series: J. Ivory, Trans. R. Soc. Edinburgh 4 (1798).
+        let (root, z) = landen(p);
+        (1.0 + root) * (FRAC_PI_4 + z * fitted(&ELLIPE_LANDEN, 0.0, 0.36, z))
+    } else if p.is_nan() || p < 0.0 {
         f64::NAN
     } else if p == 0.0 {
         1.0
@@ -271,20 +291,16 @@ fn ellipe_f64(m: f64) -> f64 {
         p
     } else if p > 1.0 {
         // DLMF 19.7.2 for negative m.
-        p.sqrt() * ellipe_ratio(1.0 / p)
+        p.sqrt() * ellipe_end(1.0 / p)
     } else {
-        ellipe_ratio(p)
+        ellipe_end(p)
     }
 }
 
-/// E(1 - p) for 0 < p <= 1.
-fn ellipe_ratio(p: f64) -> f64 {
-    if p > 0.5 {
-        half_fit(&ELLIPE_0, 1.0 - p)
-    } else {
-        // DLMF 19.12.2 has the logarithm.
-        half_fit(&ELLIPE_1, p) - p * p.ln() * half_fit(&ELLIPE_LOG, p)
-    }
+/// E(1 - p) for 0 < p <= LANDEN_MIN.
+fn ellipe_end(p: f64) -> f64 {
+    // DLMF 19.12.2 has the logarithm.
+    end_fit(&ELLIPE_1, p) - p * p.ln() * end_fit(&ELLIPE_LOG, p)
 }
 
 /// An amplitude phi >= 0 as n pi +- r with 0 <= r <= pi / 2.
@@ -499,8 +515,9 @@ real_functions! {
     ///
     /// - **Special values**: ∞ at 1 and 0 at −∞; NaN for m > 1.
     /// - **Tested accuracy**: 1e-14 for −10 ≤ m < 1; 1e-12 for m ≥ −1e100.
-    /// - **Method**: Chebyshev fits, with the logarithm at m = 1 split off
-    ///   (DLMF 19.7.2, 19.12.1).
+    /// - **Method**: a Landen step and a Chebyshev fit; next to m = 1 and for
+    ///   m < −15, fits with the logarithm split off (DLMF 19.8.12, 19.7.2,
+    ///   19.12.1).
     ///
     /// ```
     /// use scoria_special::ellipk;
