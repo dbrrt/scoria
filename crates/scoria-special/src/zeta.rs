@@ -4,7 +4,7 @@ use crate::coefficients_more::{
     DILOG_NEGATIVE, DILOG_POSITIVE, ZETA_0_2, ZETAC_2_4, ZETAC_4_8, ZETAC_8_16, ZETAC_16_32,
 };
 use crate::gamma::gamma_f64;
-use crate::util::{fitted, real_functions, sin_pi, stirling_correction};
+use crate::util::{fitted, ln_1p, real_functions, sin_pi, stirling_correction};
 use std::f64::consts::{E, TAU};
 
 const PI_SQUARED_OVER_6: f64 = 1.644_934_066_848_226_4;
@@ -162,7 +162,7 @@ fn spence_f64(z: f64) -> f64 {
         PI_SQUARED_OVER_6
     } else if z < 0.5 {
         // DLMF 25.12.6.
-        PI_SQUARED_OVER_6 - z.ln() * (-z).ln_1p() - dilog(z)
+        PI_SQUARED_OVER_6 - z.ln() * ln_1p(-z) - dilog(z)
     } else if z <= 2.0 {
         dilog(1.0 - z)
     } else {

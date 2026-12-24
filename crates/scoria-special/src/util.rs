@@ -141,10 +141,24 @@ const ATANH: [f64; 17] = {
     terms
 };
 
+/// ln(1 + x), as accurate as `f64::ln_1p` to about a rounding error but much
+/// faster on common platforms.
+pub(crate) fn ln_1p(x: f64) -> f64 {
+    let sum = 1.0 + x;
+    if sum == 1.0 || !(sum > 0.0 && sum < f64::INFINITY) {
+        // Tiny, or outside the domain, or infinite.
+        return if sum == 1.0 { x } else { x.ln_1p() };
+    }
+    // The rounding error of the sum (Knuth's two-sum), to first order.
+    let one = sum - x;
+    let lost = (1.0 - one) + (x - (sum - one));
+    sum.ln() + lost / sum
+}
+
 /// ln(1 + u) - u for u > -1, without cancellation near 0.
 pub(crate) fn ln_1p_minus(u: f64) -> f64 {
     if !(-0.5..=1.0).contains(&u) {
-        return u.ln_1p() - u;
+        return ln_1p(u) - u;
     }
     // ln(1 + u) = 2 atanh(s) and 2s - u = -u s, where |s| <= 1/3.
     let s = u / (2.0 + u);
@@ -158,13 +172,16 @@ pub(crate) fn ln_1p_minus(u: f64) -> f64 {
 /// has the given slope >= 0 and curvature > 0 at 0.
 ///
 /// This gives the tail of a density relative to its value at the cut. The
-/// integrand is smooth on the scale of the range where h < 40, so three panels
-/// of a 16-point Gauss-Legendre rule reach rounding accuracy.
+/// integrand is smooth on the scale of the range where h < 40, so two panels of a
+/// 16-point Gauss-Legendre rule reach rounding accuracy. The first is shorter,
+/// because the integrand falls fastest there.
 pub(crate) fn tail_integral(h: impl Fn(f64) -> f64, slope: f64, curvature: f64, end: f64) -> f64 {
-    tail_integral_in::<3>(h, slope, curvature, end)
+    tail_integral_in(&[0.4, 1.0], h, slope, curvature, end)
 }
 
-fn tail_integral_in<const PANELS: u32>(
+/// As [`tail_integral`], with the ends of the panels as fractions of the range.
+fn tail_integral_in(
+    ends: &[f64],
     h: impl Fn(f64) -> f64,
     slope: f64,
     curvature: f64,
@@ -180,16 +197,19 @@ fn tail_integral_in<const PANELS: u32>(
         }
         range = (1.25 * range).min(end);
     }
-    let half = range / f64::from(2 * PANELS);
-    let mut sum = 0.0;
-    for panel in 0..PANELS {
-        let center = f64::from(2 * panel + 1) * half;
+    let (mut start, mut total) = (0.0, 0.0);
+    for end in ends {
+        let end = end * range;
+        let (center, half) = (0.5 * (start + end), 0.5 * (end - start));
+        let mut sum = 0.0;
         for (node, weight) in GAUSS_NODES.iter().zip(GAUSS_WEIGHTS) {
             let step = half * node;
             sum += weight * ((-h(center - step)).exp() + (-h(center + step)).exp());
         }
+        total += half * sum;
+        start = end;
     }
-    sum * half
+    total
 }
 
 /// Above this, quotients kept as numerator and denominator are rescaled.
@@ -250,8 +270,8 @@ pub(crate) fn halley(step: f64, slope: f64, curvature: f64, bend: f64) -> (f64, 
 ///
 /// `step(x)` returns the Newton step in ln x and `converged`. The step is
 /// positive if the root lies above x, or infinite if only the direction is
-/// known. A step below `converged`
-/// ends the search after it is applied, since convergence is at least quadratic.
+/// known. A step below `converged` ends the search after it is applied, since
+/// convergence is at least quadratic.
 pub(crate) fn solve_log_newton(start: f64, step: impl Fn(f64) -> (f64, f64)) -> f64 {
     const MAX_STEPS: u32 = 200;
     let (mut low, mut high) = (0.0_f64, f64::INFINITY);
@@ -296,7 +316,7 @@ pub(crate) fn normal_quantile(p: f64, q: f64) -> f64 {
 
 /// ln(p) where p + q = 1 and the smaller of the two is exact.
 pub(crate) fn ln_from_pair(p: f64, q: f64) -> f64 {
-    if p <= q { p.ln() } else { (-q).ln_1p() }
+    if p <= q { p.ln() } else { ln_1p(-q) }
 }
 
 #[cfg(test)]
@@ -304,7 +324,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn three_panels_match_a_finer_rule() {
+    fn two_panels_match_a_finer_rule() {
+        let sixteenths: Vec<f64> = (1..=16).map(|k| f64::from(k) / 16.0).collect();
         // The integrands of the incomplete beta function for a + 1 and b + 1,
         // and in the limit of large b those of the incomplete gamma function.
         let mut worst: f64 = 0.0;
@@ -322,7 +343,7 @@ mod tests {
                     let h = |v: f64| slope * v - a * ln_1p_minus(-v) - b * ln_1p_minus(v * odds);
                     let curvature = a + b * odds * odds;
                     let fast = tail_integral(h, slope, curvature, 1.0);
-                    let fine = tail_integral_in::<16>(h, slope, curvature, 1.0);
+                    let fine = tail_integral_in(&sixteenths, h, slope, curvature, 1.0);
                     worst = worst.max((fast / fine - 1.0).abs());
                 }
             }

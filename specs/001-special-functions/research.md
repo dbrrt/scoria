@@ -28,7 +28,8 @@
 - **Small and moderate parameters**: series and continued fractions (DLMF 8.7, 8.9, 8.11, 8.17;
   Didonato and Morris 1992, eq. 9, implemented from the paper's formula).
 - **Parameters from 100 up**: Gauss-Legendre integration of the tail outwards from x. The cost is
-  fixed, while the series need about sqrt(a) terms. Three panels are as accurate as four.
+  fixed, while the series need about sqrt(a) terms. Two panels, split at 0.4 of the range,
+  are as accurate as sixteen.
 - **gammainc with a from 100 up, near the mean**: Temme's uniform expansion (DLMF 8.12), adopted
   after the SciPy benchmark showed integration to be about 5 times slower than SciPy.
 - **Tiny a**: the complement has its own formula with the leading 1 removed, because 1 - P loses it.

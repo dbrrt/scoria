@@ -9,6 +9,21 @@ use std::f64::consts::PI;
 /// Runs p(k + 1) = a(k) p(k) - b(k) p(k - 1) from p(0) = 1 and p(-1) = 0, and
 /// returns p(n). Rescaling on the way means that only the result can overflow.
 fn recurrence(n: u32, step: impl Fn(f64) -> (f64, f64)) -> f64 {
+    /// Above this degree, a NaN should end the loop early.
+    const SHORT: u32 = 1_000;
+    if n <= SHORT {
+        // Without a check per step. Once a value overflows, no later one is
+        // finite, so the last one tells.
+        let (mut previous, mut current, mut k) = (0.0_f64, 1.0_f64, 0.0);
+        for _ in 0..n {
+            let (a, b) = step(k);
+            k += 1.0;
+            (previous, current) = (current, a * current - b * previous);
+        }
+        if current.is_finite() {
+            return current;
+        }
+    }
     // 2^400, so that scaling is exact.
     const BIG: f64 = 2.582_249_878_086_908_6e120;
     let (mut previous, mut current, mut scale) = (0.0_f64, 1.0_f64, 0_u32);

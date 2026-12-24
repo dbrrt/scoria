@@ -1,28 +1,25 @@
 //! Logistic, exponential and logarithmic helpers without cancellation, and the
 //! entropy, loss and power-transformation functions built from them.
 
-use crate::util::{ln_1p_minus, real_functions};
+use crate::util::{ln_1p, ln_1p_minus, real_functions};
 
 fn expit_f64(x: f64) -> f64 {
-    if x < 0.0 {
-        let e = x.exp();
-        e / (1.0 + e)
-    } else {
-        1.0 / (1.0 + (-x).exp())
-    }
+    // Both forms keep relative accuracy, but the first loses it where e^-x
+    // approaches overflow.
+    if x > -700.0 { 1.0 / (1.0 + (-x).exp()) } else { x.exp() }
 }
 
 fn logit_f64(p: f64) -> f64 {
     if (0.3..=0.65).contains(&p) {
         // p / (1 - p) - 1, whose numerator is exact.
-        (2.0 * (p - 0.5) / (1.0 - p)).ln_1p()
+        ln_1p(2.0 * (p - 0.5) / (1.0 - p))
     } else {
         (p / (1.0 - p)).ln()
     }
 }
 
 fn log_expit_f64(x: f64) -> f64 {
-    if x < 0.0 { x - x.exp().ln_1p() } else { -(-x).exp().ln_1p() }
+    x.min(0.0) - ln_1p((-x.abs()).exp())
 }
 
 fn exprel_f64(x: f64) -> f64 {
@@ -57,7 +54,7 @@ fn xlogy_f64(x: f64, y: f64) -> f64 {
 }
 
 fn xlog1py_f64(x: f64, y: f64) -> f64 {
-    if x == 0.0 && !y.is_nan() { 0.0 } else { x * y.ln_1p() }
+    if x == 0.0 && !y.is_nan() { 0.0 } else { x * ln_1p(y) }
 }
 
 fn entr_f64(x: f64) -> f64 {
@@ -74,7 +71,7 @@ fn entr_f64(x: f64) -> f64 {
 fn ln_ratio(x: f64, y: f64) -> f64 {
     let ratio = x / y;
     if (0.5..=2.0).contains(&ratio) {
-        ((x - y) / y).ln_1p()
+        ln_1p((x - y) / y)
     } else if ratio == 0.0 || ratio.is_infinite() {
         x.ln() - y.ln()
     } else {
@@ -106,10 +103,11 @@ fn kl_div_f64(x: f64, y: f64) -> f64 {
         return f64::INFINITY;
     }
     let u = (y - x) / x;
-    if u < -0.5 {
-        x * (ln_ratio(x, y) - 1.0) + y
-    } else if u.is_infinite() {
+    if u.is_infinite() {
         y
+    } else if !(-0.5..=1.0).contains(&u) {
+        // No terms cancel.
+        x * ln_ratio(x, y) + (y - x)
     } else {
         // x ln(x / y) - x + y = x (u - ln(1 + u)).
         -x * ln_1p_minus(u)

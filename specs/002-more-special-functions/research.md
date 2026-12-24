@@ -33,11 +33,20 @@ The formulas are cited in the documentation of each function. This file records 
 - **Quadrature**: Sturm bisection and Newton iteration, which needs no eigenvalue solver.
 - **Alternatives**: GSL was not consulted because it is GPL.
 
+- **Inverse incomplete beta**: the beta function is computed once per inverse, not once per step.
+  stdtrit starts from the expansion around the normal quantile (Abramowitz and Stegun 26.7.5).
+- **ln(1 + x)**: a logarithm with a first-order correction for the rounding of 1 + x, because the
+  platform's `ln_1p` took about twice as long.
+- **Orthogonal polynomials up to degree 1000**: no overflow check per step. Overflow shows in the
+  last value, and only then does the slower rescaling run.
+
 ## Known slow spots
-RESULTS.md shows where Scoria is behind SciPy. The largest gaps are stdtrit, kl_div,
-eval_hermitenorm, ndtri_exp and ellipe, at about half of SciPy's speed. For stdtrit a better start,
-such as a Cornish-Fisher expansion, is the obvious next step. The Bessel benchmark also has order 2.3,
-because Hankel's expansion ends after a few terms at half-integer orders such as 2.5.
+The largest remaining gaps to SciPy are kl_div and ellipe, at about half its speed, then betainc with
+large parameters, stdtrit and beta. SciPy's kl_div is a plain formula that loses digits for x close to
+y, so part of that gap is the price of accuracy. ellipe could use one fit for the whole range.
+
+The Bessel benchmark also has order 2.3, because Hankel's expansion ends after a few terms at
+half-integer orders such as 2.5.
 
 ## Differences from SciPy (observed in 1.18.1)
 - Bessel functions return their limits at infinity, where SciPy returns NaN for several.

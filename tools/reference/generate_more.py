@@ -738,12 +738,14 @@ def coefficients():
         parts.append(f"/// Step of the trapezoidal rule for K on [{lo}, {up}].\npub(crate) const K_STEP_{lo}_{up}: f64 = {float(step)!r};\n")
         parts.append(f"/// (cosh(t) - 1, sinh(t)) at its nodes.\npub(crate) const K_NODES_{lo}_{up}: [(f64, f64); {count}] = [\n{nodes}];\n")
     airy_coefficients(parts, add, digits)
-    # Complete elliptic integrals. Both have a logarithm at m = 1.
-    add("ELLIPK_0", "Polynomial for K(m) on [0, 1/2].", mp.ellipk, 0, 0.5)
-    add("ELLIPE_0", "Polynomial for E(m) on [0, 1/2].", mp.ellipe, 0, 0.5)
-    add("ELLIPK_1", "Polynomial for K(1 - p) + ln(p) K(p) / pi on [0, 1/2].", lambda p: mp.ellipk(1 - p) + mp.log(p) * mp.ellipk(p) / mp.pi, 0, 0.5)
-    add("ELLIPE_1", "Polynomial for E(1 - p) + ln(p) (K(p) - E(p)) / pi on [0, 1/2].", lambda p: mp.ellipe(1 - p) + mp.log(p) * (mp.ellipk(p) - mp.ellipe(p)) / mp.pi, 0, 0.5)
-    add("ELLIPE_LOG", "Polynomial for (K(p) - E(p)) / (pi p) on [0, 1/2].", lambda p: (mp.ellipk(p) - mp.ellipe(p)) / (mp.pi * p), 0, 0.5)
+    # Complete elliptic integrals after a Landen step, for 1/16 <= 1 - m <= 16.
+    add("ELLIPK_LANDEN", "Polynomial for pi (2F1(1/2, 1/2; 1; z) - 1) / z on [0, 0.36].", lambda z: mp.pi * (mp.hyp2f1(0.5, 0.5, 1, z) - 1) / z, 0, mpf("0.36"))
+    add("ELLIPE_LANDEN", "Polynomial for (pi / 4) (2F1(-1/2, -1/2; 1; z) - 1) / z on [0, 0.36].", lambda z: mp.pi / 4 * (mp.hyp2f1(-0.5, -0.5, 1, z) - 1) / z, 0, mpf("0.36"))
+    # Beyond that range, both have a logarithm.
+    add("ELLIPK_LOG", "Polynomial for K(p) / pi on [0, 1/16].", lambda p: mp.ellipk(p) / mp.pi, 0, 0.0625)
+    add("ELLIPK_1", "Polynomial for K(1 - p) + ln(p) K(p) / pi on [0, 1/16].", lambda p: mp.ellipk(1 - p) + mp.log(p) * mp.ellipk(p) / mp.pi, 0, 0.0625)
+    add("ELLIPE_1", "Polynomial for E(1 - p) + ln(p) (K(p) - E(p)) / pi on [0, 1/16].", lambda p: mp.ellipe(1 - p) + mp.log(p) * (mp.ellipk(p) - mp.ellipe(p)) / mp.pi, 0, 0.0625)
+    add("ELLIPE_LOG", "Polynomial for (K(p) - E(p)) / (pi p) on [0, 1/16].", lambda p: (mp.ellipk(p) - mp.ellipe(p)) / (mp.pi * p), 0, 0.0625)
     # Temme's gamma functions for orders in [-1/2, 1/2].
     g1 = lambda z: (mp.rgamma(1 - mp.sqrt(z)) - mp.rgamma(1 + mp.sqrt(z))) / (2 * mp.sqrt(z))
     g2 = lambda z: (mp.rgamma(1 - mp.sqrt(z)) + mp.rgamma(1 + mp.sqrt(z))) / 2

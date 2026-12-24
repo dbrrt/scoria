@@ -3,7 +3,7 @@
 use crate::coefficients::FACTORIAL;
 use crate::digamma::digamma_f64;
 use crate::gamma::{LN_SQRT_2PI, gamma_f64, gammaln_1p, gammaln_f64, gammasgn_f64};
-use crate::util::{is_gamma_pole, ln_1p_minus, stirling_correction, stirling_difference};
+use crate::util::{is_gamma_pole, ln_1p, ln_1p_minus, stirling_correction, stirling_difference};
 use scoria_core::Real;
 
 /// Arguments from here on use the Stirling form.
@@ -18,7 +18,14 @@ fn gamma_quotient(a: f64, b: f64) -> f64 {
     // correct to first order: gamma(s + d) = gamma(s) (1 + d psi(s)).
     let b_part = sum - a;
     let lost = (a - (sum - b_part)) + (b - b_part);
-    let correction = if lost == 0.0 { 1.0 } else { 1.0 - lost * digamma_f64(sum) };
+    let correction = if lost == 0.0 {
+        1.0
+    } else if sum > 0.0 {
+        // digamma within 0.12, which is plenty here.
+        1.0 - lost * ((sum + 0.5).ln() - 1.0 / sum)
+    } else {
+        1.0 - lost * digamma_f64(sum)
+    };
     gamma_f64(a) * (gamma_f64(b) / gamma_f64(sum)) * correction
 }
 
@@ -28,7 +35,7 @@ pub(crate) fn ln_gamma_ratio(a: f64, b: f64) -> f64 {
     let ratio = a / b;
     let sum = a + b;
     // Written so that every term is proportional to a when a is small.
-    0.5 * ratio.ln_1p() - b * ln_1p_minus(ratio) - a * sum.ln() + stirling_difference(a, b)
+    0.5 * ln_1p(ratio) - b * ln_1p_minus(ratio) - a * sum.ln() + stirling_difference(a, b)
 }
 
 /// ln(a beta(a, b)) for a, b > 0. It keeps relative accuracy as a tends to 0,
@@ -42,7 +49,7 @@ pub(crate) fn ln_a_beta(a: f64, b: f64) -> f64 {
     let (mut shifted, mut grown, mut ln_first) = (b, 0.0_f64, 0.0);
     if b < 1e-280 {
         // The first ratio could overflow.
-        ln_first = if a / b < 1e100 { (a / b).ln_1p() } else { a.ln() - b.ln() };
+        ln_first = if a / b < 1e100 { ln_1p(a / b) } else { a.ln() - b.ln() };
         shifted += 1.0;
     }
     while shifted < LARGE {
@@ -50,7 +57,7 @@ pub(crate) fn ln_a_beta(a: f64, b: f64) -> f64 {
         grown += ratio + grown * ratio;
         shifted += 1.0;
     }
-    let ln_ratio = ln_first + grown.ln_1p();
+    let ln_ratio = ln_first + ln_1p(grown);
     gammaln_1p(a) + ln_ratio + ln_gamma_ratio(a, shifted)
 }
 

@@ -24,12 +24,17 @@ struct Tails {
     weight: f64,
 }
 
+/// Whether a and b are moderate, with a beta function between 1e-12 and 1e4.
+fn is_moderate(a: f64, b: f64) -> bool {
+    a.min(b) >= 1e-3 && a.max(b) < 20.0
+}
+
 /// x^a y^b / (a B(a, b)). Dividing by a here keeps this accurate for tiny a.
-fn weight_over_a(a: f64, b: f64, x: f64, y: f64) -> f64 {
-    if a.min(b) >= 1e-3 && a.max(b) < 20.0 {
+/// `beta` is B(a, b) if it is known.
+fn weight_over_a(a: f64, b: f64, x: f64, y: f64, beta: Option<f64>) -> f64 {
+    if is_moderate(a, b) {
         let exponent = a * ln_from_pair(x, y) + b * ln_from_pair(y, x);
-        // The beta function is between 1e-12 and 1e4 here.
-        return exponent.exp() / (a * beta_f64(a, b));
+        return exponent.exp() / (a * beta.unwrap_or_else(|| beta_f64(a, b)));
     }
     if a.min(b) < 10.0 {
         // Factor out the smaller parameter, which keeps tiny ones accurate.
@@ -49,8 +54,8 @@ fn weight_over_a(a: f64, b: f64, x: f64, y: f64) -> f64 {
 }
 
 /// Both tails for finite a, b > 0 and x + y = 1 with x, y > 0, where the
-/// smaller of x and y is exact.
-fn tails(a: f64, b: f64, x: f64, y: f64) -> Tails {
+/// smaller of x and y is exact. `beta` is B(a, b) if it is known.
+fn tails(a: f64, b: f64, x: f64, y: f64, beta: Option<f64>) -> Tails {
     let sum = a + b;
     if sum == f64::INFINITY {
         // The distribution is far narrower than the spacing of f64.
@@ -65,16 +70,16 @@ fn tails(a: f64, b: f64, x: f64, y: f64) -> Tails {
         (a + 1.0) * y < (b + 1.0) * x
     };
     if swap {
-        let (near, far, weight) = near_tail(b, a, y, x);
+        let (near, far, weight) = near_tail(b, a, y, x, beta);
         Tails { lower: far, upper: near, weight }
     } else {
-        let (near, far, weight) = near_tail(a, b, x, y);
+        let (near, far, weight) = near_tail(a, b, x, y, beta);
         Tails { lower: near, upper: far, weight }
     }
 }
 
 /// I_x(a, b), its complement and the weight, for x below about the mean.
-fn near_tail(a: f64, b: f64, x: f64, y: f64) -> (f64, f64, f64) {
+fn near_tail(a: f64, b: f64, x: f64, y: f64, beta: Option<f64>) -> (f64, f64, f64) {
     if b <= FINITE_MAX_B && a >= 1.0 && b == b.floor() {
         // x^a times the sum of (a)_j y^j / j! for j < b, from repeated use of
         // DLMF 8.17.21. The last term also gives the weight, so no beta function
@@ -90,7 +95,7 @@ fn near_tail(a: f64, b: f64, x: f64, y: f64) -> (f64, f64, f64) {
         let near = (half * sum * half).min(1.0);
         return (near, 1.0 - near, half * (term * y * (a + (b - 1.0))) * half);
     }
-    let weight_over_a = weight_over_a(a, b, x, y);
+    let weight_over_a = weight_over_a(a, b, x, y, beta);
     let weight = weight_over_a * a;
     if a.min(b) >= LARGE {
         // Integrate from x down to 0 with t = x (1 - v).
@@ -108,7 +113,7 @@ fn near_tail(a: f64, b: f64, x: f64, y: f64) -> (f64, f64, f64) {
         let (sum_ab, next) = (a + b - 1.0, a);
         let sum = ratio_series(|n| ((sum_ab + n) * x, next + n));
         let near = (weight_over_a * sum).min(1.0);
-        let far = if a < 1.0 { complement_small_a(a, b, x).clamp(0.0, 1.0) } else { 1.0 - near };
+        let far = complement(near, a, b, x);
         return (near, far, weight);
     }
     // Continued fraction of Didonato and Morris, "Algorithm 708", ACM TOMS 18
@@ -129,8 +134,14 @@ fn near_tail(a: f64, b: f64, x: f64, y: f64) -> (f64, f64, f64) {
         (numerator, denominator)
     });
     let near = (weight_over_a / fraction).clamp(0.0, 1.0);
-    let far = if a < 1.0 { complement_small_a(a, b, x).clamp(0.0, 1.0) } else { 1.0 - near };
+    let far = complement(near, a, b, x);
     (near, far, weight)
+}
+
+/// 1 - near for near = I_x(a, b) and x below about the mean.
+fn complement(near: f64, a: f64, b: f64, x: f64) -> f64 {
+    // The subtraction only loses digits if the result is small.
+    if a < 1.0 && near > 0.5 { complement_small_a(a, b, x).clamp(0.0, 1.0) } else { 1.0 - near }
 }
 
 /// 1 - I_x(a, b) for a < 1 and x below about the mean, from DLMF 8.17.7 with
@@ -163,7 +174,7 @@ fn regularized(a: f64, b: f64, x: f64) -> Option<(f64, f64)> {
     if b == 0.0 || a == f64::INFINITY {
         return Some((0.0, 1.0));
     }
-    let t = tails(a, b, x, 1.0 - x);
+    let t = tails(a, b, x, 1.0 - x, None);
     Some((t.lower, t.upper))
 }
 
@@ -184,7 +195,7 @@ pub(crate) fn at_odds(a: f64, b: f64, odds: f64) -> Option<(f64, f64)> {
     let (x, y) = if odds == f64::INFINITY { (1.0, 0.0) } else { from_odds(odds) };
     let interior = x > 0.0 && y > 0.0 && a > 0.0 && b > 0.0 && a.max(b) < f64::INFINITY;
     if interior {
-        let t = tails(a, b, x, y);
+        let t = tails(a, b, x, y, None);
         Some((t.lower, t.upper))
     } else {
         regularized(a, b, x)
@@ -200,6 +211,11 @@ fn inverse(a: f64, b: f64, p: f64, q: f64) -> f64 {
 
 /// As [`inverse`], but returns the odds x / (1 - x).
 pub(crate) fn inverse_odds(a: f64, b: f64, p: f64, q: f64) -> f64 {
+    inverse_odds_from(a, b, p, q, None)
+}
+
+/// As [`inverse_odds`], starting from `guess` if there is one.
+pub(crate) fn inverse_odds_from(a: f64, b: f64, p: f64, q: f64, guess: Option<f64>) -> f64 {
     let valid = |s: f64| s > 0.0 && s.is_finite();
     if !valid(a) || !valid(b) || !(0.0..=1.0).contains(&p) || !(0.0..=1.0).contains(&q) {
         return f64::NAN;
@@ -211,11 +227,17 @@ pub(crate) fn inverse_odds(a: f64, b: f64, p: f64, q: f64) -> f64 {
         return f64::INFINITY;
     }
     // Near the ends, I tends to x^a / (a B) and 1 - I to y^b / (b B).
-    let x_small = ((ln_from_pair(p, q) + ln_a_beta(a, b)) / a).exp();
+    let beta = is_moderate(a, b).then(|| beta_f64(a, b));
+    let ln_scaled_beta = |a: f64, b: f64| match beta {
+        // The logarithm of a product near 1 would lose digits for small a.
+        Some(beta) if a >= 0.1 => (a * beta).ln(),
+        _ => ln_a_beta(a, b),
+    };
+    let x_small = ((ln_from_pair(p, q) + ln_scaled_beta(a, b)) / a).exp();
     if x_small * (1.0 + b) < 1e-17 {
         return x_small;
     }
-    let y_small = ((ln_from_pair(q, p) + ln_a_beta(b, a)) / b).exp();
+    let y_small = ((ln_from_pair(q, p) + ln_scaled_beta(b, a)) / b).exp();
     if y_small * (1.0 + a) < 1e-17 {
         return 1.0 / y_small;
     }
@@ -225,7 +247,9 @@ pub(crate) fn inverse_odds(a: f64, b: f64, p: f64, q: f64) -> f64 {
     };
     // One more term of the expansions at the ends.
     let refined = |x: f64, a: f64, b: f64| x * (1.0 + (b - 1.0) * x / (a + 1.0));
-    let start = if a.min(b) >= 10.0 {
+    let start = if let Some(odds) = guess {
+        odds
+    } else if a.min(b) >= 10.0 {
         normal()
     } else if x_small * (1.0 + b) < 0.5 {
         let x = refined(x_small, a, b);
@@ -251,7 +275,7 @@ pub(crate) fn inverse_odds(a: f64, b: f64, p: f64, q: f64) -> f64 {
         if y == 0.0 {
             return (f64::NEG_INFINITY, 0.0);
         }
-        let t = tails(a, b, x, y);
+        let t = tails(a, b, x, y, beta);
         // Newton on the logarithm of the smaller tail, in the log-odds:
         // dI / d(ln odds) = weight.
         if p <= q {

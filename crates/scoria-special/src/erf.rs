@@ -83,7 +83,12 @@ pub(crate) fn erfcinv_f64(q: f64) -> f64 {
     if q > 1.0 {
         return -erfcinv_f64(2.0 - q);
     }
-    let s = (-q.ln()).sqrt();
+    erfcinv_exp(-q.ln())
+}
+
+/// erfcinv(e^-y) for ln(2) <= y < 784, where e^-y may underflow.
+pub(crate) fn erfcinv_exp(y: f64) -> f64 {
+    let s = y.sqrt();
     if s < 1.6 {
         fitted(&ERFCINV_0, 0.8, 1.6, s)
     } else if s < 3.2 {

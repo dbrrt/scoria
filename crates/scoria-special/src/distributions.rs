@@ -1,7 +1,7 @@
 //! Cumulative probabilities and quantiles of common distributions, as thin
 //! layers over the incomplete gamma and beta functions.
 
-use crate::incomplete_beta::{at_odds, inverse_odds};
+use crate::incomplete_beta::{at_odds, inverse_odds, inverse_odds_from};
 use crate::normal::{ndtr_f64, ndtri_f64};
 use crate::util::real_functions;
 use crate::{betainc, betaincc, betainccinv, betaincinv};
@@ -86,6 +86,25 @@ fn stdtr_f64(df: f64, t: f64) -> f64 {
     if t < 0.0 { tail } else { 1.0 - tail }
 }
 
+/// An approximation of df / t^2 at the p-quantile t of Student's distribution,
+/// or None where the expansion is poor.
+fn student_guess(df: f64, p: f64) -> Option<f64> {
+    if df < 3.0 || p == 0.0 {
+        return None;
+    }
+    // Abramowitz and Stegun 26.7.5: the expansion around the normal quantile.
+    let z = ndtri_f64(p);
+    let (z2, w) = (z * z, 1.0 / df);
+    if z2 > 3.0 * df || z2 < 1e-4 {
+        return None;
+    }
+    let first = (z2 + 1.0) / 4.0;
+    let second = ((5.0 * z2 + 16.0) * z2 + 3.0) / 96.0;
+    let third = (((3.0 * z2 + 19.0) * z2 + 17.0) * z2 - 15.0) / 384.0;
+    let t = z * (1.0 + w * (first + w * (second + w * third)));
+    Some(df / (t * t))
+}
+
 fn stdtrit_f64(df: f64, p: f64) -> f64 {
     if df.is_nan() || df <= 0.0 || !(0.0..=1.0).contains(&p) {
         return f64::NAN;
@@ -97,7 +116,8 @@ fn stdtrit_f64(df: f64, p: f64) -> f64 {
         return -stdtrit_f64(df, 1.0 - p);
     }
     // Twice the tail is an incomplete beta function of df / (df + t^2).
-    let odds = inverse_odds(0.5 * df, 0.5, 2.0 * p, 1.0 - 2.0 * p);
+    let guess = student_guess(df, p);
+    let odds = inverse_odds_from(0.5 * df, 0.5, 2.0 * p, 1.0 - 2.0 * p, guess);
     if odds == f64::INFINITY { 0.0 } else { -(df.sqrt() / odds.sqrt()) }
 }
 
