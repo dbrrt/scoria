@@ -18,7 +18,8 @@ The formulas are cited in the documentation of each function. This file records 
 - **Distributions**: incomplete gamma and beta functions. The F and t distributions pass odds instead
   of a probability, so that no digits are lost near 1.
 - **Elliptic integrals**: Carlson's duplication; incomplete Legendre forms are written in terms of
-  it. Complete ones are Chebyshev fits with the logarithm at m = 1 split off.
+  it. Complete ones take one Landen step, after which a short fit covers -15 <= m <= 15/16 without a
+  logarithm. Beyond that, fits have the logarithm at m = 1 split off.
 - **Bessel functions of order 0 and 1**: Chebyshev fits, of modulus terms for large x.
 - **Bessel functions of real order**: series, recurrences, Hankel and uniform expansions by region.
   The Wronskians are tested across the borders of the regions.
@@ -41,9 +42,9 @@ The formulas are cited in the documentation of each function. This file records 
   last value, and only then does the slower rescaling run.
 
 ## Known slow spots
-The largest remaining gaps to SciPy are kl_div and ellipe, at about half its speed, then betainc with
-large parameters, stdtrit and beta. SciPy's kl_div is a plain formula that loses digits for x close to
-y, so part of that gap is the price of accuracy. ellipe could use one fit for the whole range.
+The largest remaining gap to SciPy is kl_div, at about half its speed, followed by stdtrit, beta and
+betainc with large parameters. SciPy's kl_div is a plain formula that loses digits for x close to y,
+so part of that gap is the price of accuracy.
 
 The Bessel benchmark also has order 2.3, because Hankel's expansion ends after a few terms at
 half-integer orders such as 2.5.

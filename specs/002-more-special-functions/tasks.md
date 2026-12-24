@@ -46,4 +46,5 @@ Each wave covers reference data, tests, kernels, documentation with examples, an
 - [x] T132 Faster kernels for the functions furthest behind SciPy (Bessel, Airy, elliptic, gamma, incomplete functions and their inverses, Owen's T, orthogonal polynomials); update RESULTS.md
 - [x] T133 Fix wrong results found by comparing old and new kernels on random inputs: stdtr for df above 1e17, betainc where x^a underflows, airy and airye for huge x, kve and ellipe near the largest f64
 - [x] T134 Second round of faster kernels: stdtrit and the beta inverses, ndtri_exp, expit, log_expit, xlog1py, orthogonal polynomials
+- [x] T136 Landen step for ellipk and ellipe; two integration panels instead of three for incomplete functions with large parameters
 - [ ] T135 Rerun tools/benchmark/compare.py on an idle machine; update RESULTS.md and the README's benchmark section
