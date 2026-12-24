@@ -471,8 +471,14 @@ def temme_coefficients(largest_z):
     raise ArithmeticError("too many terms")
 
 
+def rust_float(v):
+    """A Rust literal, or the named constant that Clippy asks for."""
+    text = repr(float(v))
+    return text.replace(repr(float(mp.euler)), "std::f64::consts::EULER_GAMMA")
+
+
 def rust_array(name, doc, values):
-    body = "".join(f"    {float(v)!r},\n" for v in values)
+    body = "".join(f"    {rust_float(v)},\n" for v in values)
     return f"/// {doc}\npub(crate) const {name}: [f64; {len(values)}] = [\n{body}];\n"
 
 

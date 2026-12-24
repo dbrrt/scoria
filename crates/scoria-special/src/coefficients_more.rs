@@ -3,7 +3,7 @@
 /// Polynomial for (x - 1) zeta(x) on [0, 2].
 pub(crate) const ZETA_0_2: [f64; 14] = [
     1.0,
-    0.5772156649015329,
+    std::f64::consts::EULER_GAMMA,
     0.07281584548367666,
     -0.004845181596436076,
     -0.00034230573671623207,
@@ -1368,7 +1368,7 @@ pub(crate) const I0_SERIES: [f64; 26] = [
 
 /// Digamma terms of DLMF 10.31.1 for order 0.
 pub(crate) const K0_SERIES: [f64; 12] = [
-    -0.5772156649015329,
+    -std::f64::consts::EULER_GAMMA,
     0.42278433509846713,
     0.23069608377461678,
     0.0348921574564389,
