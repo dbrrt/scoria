@@ -61,6 +61,18 @@
 - [x] T033 Write README.md with a first example (SC-005) and the list of SciPy differences
 - [x] T034 Run quickstart.md from a clean checkout
 
+## Phase 8: SciPy comparison
+
+- [x] T035 Add the Scoria half in crates/scoria-special/examples/scipy_comparison.rs
+- [x] T036 Compare speed and accuracy with SciPy in tools/benchmark/compare.py; record RESULTS.md
+
+## Phase 9: Speed, guided by the comparison
+
+- [x] T037 Test integer binomials, large-parameter consistency and quadrature before the changes
+- [x] T038 Evaluate all fits as interleaved polynomials in crates/scoria-special/src/util.rs
+- [x] T039 Use Temme's expansion for gammainc with large a in src/incomplete_gamma.rs
+- [x] T040 Speed up integer binom, gamma's recurrence and the tail integration
+
 ## Dependencies
 
 Setup, then Foundational, then US1. US2 needs only Foundational. US3 needs US1. US4 is best last, so

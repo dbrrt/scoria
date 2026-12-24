@@ -7,6 +7,7 @@ cargo test --workspace                    # reference, edge-case, random-input a
 cargo clippy --workspace --all-targets -- -D warnings
 cargo doc --workspace --no-deps
 cargo bench -p scoria-special              # baseline timings
+uv run --script tools/benchmark/compare.py    # speed and accuracy next to SciPy
 uv run --script tools/reference/generate.py   # should leave `git diff` empty
 ```
 

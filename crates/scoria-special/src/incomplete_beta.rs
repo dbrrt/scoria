@@ -1,9 +1,9 @@
 //! Regularized incomplete beta functions and their inverses.
 
-use crate::beta::ln_a_beta;
+use crate::beta::{beta_f64, ln_a_beta};
 use crate::util::{
-    continued_fraction, ln_1p_minus, ln_from_pair, normal_quantile, solve_log_newton,
-    stirling_correction, tail_integral,
+    continued_fraction, halley, ln_1p_minus, ln_from_pair, normal_quantile, ratio_series,
+    solve_log_newton, stirling_correction, tail_integral,
 };
 use scoria_core::Real;
 use std::f64::consts::PI;
@@ -11,6 +11,11 @@ use std::f64::consts::PI;
 /// If both parameters are at least this large, the tails are integrated
 /// numerically at a fixed cost.
 const LARGE: f64 = 100.0;
+
+/// Up to this x, the power series is faster than the continued fraction.
+const SERIES_MAX_X: f64 = 0.7;
+/// Up to this integer b, the finite sum is used.
+const FINITE_MAX_B: f64 = 30.0;
 
 /// I_x(a, b), its complement, and x^a y^b / B(a, b).
 struct Tails {
@@ -21,6 +26,11 @@ struct Tails {
 
 /// x^a y^b / (a B(a, b)). Dividing by a here keeps this accurate for tiny a.
 fn weight_over_a(a: f64, b: f64, x: f64, y: f64) -> f64 {
+    if a.min(b) >= 1e-3 && a.max(b) < 20.0 {
+        let exponent = a * ln_from_pair(x, y) + b * ln_from_pair(y, x);
+        // The beta function is between 1e-12 and 1e4 here.
+        return exponent.exp() / (a * beta_f64(a, b));
+    }
     if a.min(b) < 10.0 {
         // Factor out the smaller parameter, which keeps tiny ones accurate.
         let (factor, ln_beta) =
@@ -48,8 +58,12 @@ fn tails(a: f64, b: f64, x: f64, y: f64) -> Tails {
         return Tails { lower, upper: 1.0 - lower, weight: 0.0 };
     }
     // Work on the side of the mean where the methods converge.
-    let swap =
-        if a.min(b) >= LARGE { (a - 1.0) * y < (b - 1.0) * x } else { x > (a + 1.0) / (sum + 2.0) };
+    // Written with x and y, because the mean itself can round to 1.
+    let swap = if a.min(b) >= LARGE {
+        (a - 1.0) * y < (b - 1.0) * x
+    } else {
+        (a + 1.0) * y < (b + 1.0) * x
+    };
     if swap {
         let (near, far, weight) = near_tail(b, a, y, x);
         Tails { lower: far, upper: near, weight }
@@ -61,6 +75,21 @@ fn tails(a: f64, b: f64, x: f64, y: f64) -> Tails {
 
 /// I_x(a, b), its complement and the weight, for x below about the mean.
 fn near_tail(a: f64, b: f64, x: f64, y: f64) -> (f64, f64, f64) {
+    if b <= FINITE_MAX_B && a >= 1.0 && b == b.floor() {
+        // x^a times the sum of (a)_j y^j / j! for j < b, from repeated use of
+        // DLMF 8.17.21. The last term also gives the weight, so no beta function
+        // is needed.
+        let (mut term, mut sum) = (1.0, 1.0);
+        for j in 1..b as u32 {
+            let j = f64::from(j);
+            term *= (a + (j - 1.0)) * y / j;
+            sum += term;
+        }
+        // In two factors, since x^a can underflow where the result does not.
+        let half = (0.5 * a * ln_from_pair(x, y)).exp();
+        let near = (half * sum * half).min(1.0);
+        return (near, 1.0 - near, half * (term * y * (a + (b - 1.0))) * half);
+    }
     let weight_over_a = weight_over_a(a, b, x, y);
     let weight = weight_over_a * a;
     if a.min(b) >= LARGE {
@@ -73,18 +102,30 @@ fn near_tail(a: f64, b: f64, x: f64, y: f64) -> (f64, f64, f64) {
         let near = (weight / y * tail_integral(h, slope, curvature, 1.0)).min(1.0);
         return (near, 1.0 - near, weight);
     }
+    if x <= SERIES_MAX_X {
+        // DLMF 8.17.8. All terms are positive, and each is cheaper than a term
+        // of the continued fraction.
+        let (sum_ab, next) = (a + b - 1.0, a);
+        let sum = ratio_series(|n| ((sum_ab + n) * x, next + n));
+        let near = (weight_over_a * sum).min(1.0);
+        let far = if a < 1.0 { complement_small_a(a, b, x).clamp(0.0, 1.0) } else { 1.0 - near };
+        return (near, far, weight);
+    }
     // Continued fraction of Didonato and Morris, "Algorithm 708", ACM TOMS 18
     // (1992), eq. 9. It uses a - (a + b) x, which is formed without cancellation.
     let lambda = a * y - b * x;
-    let fraction = continued_fraction((lambda + 1.0) / (a + 1.0), |n| {
-        let scale = a + 2.0 * n - 1.0;
+    // 1 / (a + 2n - 1), from the previous term.
+    let mut inverse_scale = 1.0 / (a + 1.0);
+    let fraction = continued_fraction((lambda + 1.0) * inverse_scale, |n| {
+        let per_scale = inverse_scale;
+        inverse_scale = 1.0 / (a + 2.0 * n + 1.0);
         // The fraction is divided by a, which cancels a factor in the first
         // numerator. Adding n - 1 last keeps the digits of tiny parameters.
         let factor = if n == 1.0 { 1.0 } else { a + (n - 1.0) };
         let shared = (b - n) * x * n;
-        let numerator = ((a + b + (n - 1.0)) * x / scale) * (factor / scale) * shared;
+        let numerator = ((a + b + (n - 1.0)) * x * per_scale) * (factor * per_scale) * shared;
         let denominator =
-            n + shared / scale + (a + n) / (scale + 2.0) * (lambda + 1.0 + n * (1.0 + y));
+            n + shared * per_scale + (a + n) * inverse_scale * (lambda + 1.0 + n * (1.0 + y));
         (numerator, denominator)
     });
     let near = (weight_over_a / fraction).clamp(0.0, 1.0);
@@ -138,8 +179,27 @@ fn from_odds(odds: f64) -> (f64, f64) {
     }
 }
 
-/// Solves I_x(a, b) = p, where q = 1 - p and the smaller of the two is exact.
+/// (I, 1 - I) at x = odds / (1 + odds), which keeps every digit of 1 - x.
+pub(crate) fn at_odds(a: f64, b: f64, odds: f64) -> Option<(f64, f64)> {
+    let (x, y) = if odds == f64::INFINITY { (1.0, 0.0) } else { from_odds(odds) };
+    let interior = x > 0.0 && y > 0.0 && a > 0.0 && b > 0.0 && a.max(b) < f64::INFINITY;
+    if interior {
+        let t = tails(a, b, x, y);
+        Some((t.lower, t.upper))
+    } else {
+        regularized(a, b, x)
+    }
+}
+
+/// Solves I_x(a, b) = p for x, where q = 1 - p and the smaller of the two is
+/// exact.
 fn inverse(a: f64, b: f64, p: f64, q: f64) -> f64 {
+    let odds = inverse_odds(a, b, p, q);
+    if odds == f64::INFINITY { 1.0 } else { from_odds(odds).0 }
+}
+
+/// As [`inverse`], but returns the odds x / (1 - x).
+pub(crate) fn inverse_odds(a: f64, b: f64, p: f64, q: f64) -> f64 {
     let valid = |s: f64| s > 0.0 && s.is_finite();
     if !valid(a) || !valid(b) || !(0.0..=1.0).contains(&p) || !(0.0..=1.0).contains(&q) {
         return f64::NAN;
@@ -148,7 +208,7 @@ fn inverse(a: f64, b: f64, p: f64, q: f64) -> f64 {
         return 0.0;
     }
     if q == 0.0 {
-        return 1.0;
+        return f64::INFINITY;
     }
     // Near the ends, I tends to x^a / (a B) and 1 - I to y^b / (b B).
     let x_small = ((ln_from_pair(p, q) + ln_a_beta(a, b)) / a).exp();
@@ -157,11 +217,24 @@ fn inverse(a: f64, b: f64, p: f64, q: f64) -> f64 {
     }
     let y_small = ((ln_from_pair(q, p) + ln_a_beta(b, a)) / b).exp();
     if y_small * (1.0 + a) < 1e-17 {
-        return 1.0;
+        return 1.0 / y_small;
     }
-    let start = if a.min(b) >= 10.0 {
+    let normal = || {
         // The log-odds are close to normal.
         a / b * (normal_quantile(p, q) * (1.0 / a + 1.0 / b).sqrt()).exp()
+    };
+    // One more term of the expansions at the ends.
+    let refined = |x: f64, a: f64, b: f64| x * (1.0 + (b - 1.0) * x / (a + 1.0));
+    let start = if a.min(b) >= 10.0 {
+        normal()
+    } else if x_small * (1.0 + b) < 0.5 {
+        let x = refined(x_small, a, b);
+        x / (1.0 - x)
+    } else if y_small * (1.0 + a) < 0.5 {
+        let y = refined(y_small, b, a);
+        (1.0 - y) / y
+    } else if a.min(b) >= 0.4 {
+        normal()
     } else if p <= q && x_small < 0.5 {
         x_small / (1.0 - x_small)
     } else if p > q && y_small < 0.5 {
@@ -169,31 +242,34 @@ fn inverse(a: f64, b: f64, p: f64, q: f64) -> f64 {
     } else {
         a / b
     };
-    let converged = (1e-8 / (1.0 + a.min(b)).sqrt()).max(4e-16);
-    let odds = solve_log_newton(start, converged, |odds| {
+    let bend = (1.0 + a.min(b)).sqrt();
+    solve_log_newton(start, |odds| {
         let (x, y) = from_odds(odds);
         if x == 0.0 {
-            return f64::INFINITY;
+            return (f64::INFINITY, 0.0);
         }
         if y == 0.0 {
-            return f64::NEG_INFINITY;
+            return (f64::NEG_INFINITY, 0.0);
         }
         let t = tails(a, b, x, y);
         // Newton on the logarithm of the smaller tail, in the log-odds:
         // dI / d(ln odds) = weight.
         if p <= q {
             if t.lower == 0.0 {
-                f64::INFINITY
+                (f64::INFINITY, 0.0)
             } else {
-                ((p / t.lower).ln() * t.lower / t.weight).max(-5.0)
+                let slope = t.weight / t.lower;
+                let step = ((p / t.lower).ln() / slope).max(-5.0);
+                halley(step, slope, (a * y - b * x) - slope, bend)
             }
         } else if t.upper == 0.0 {
-            f64::NEG_INFINITY
+            (f64::NEG_INFINITY, 0.0)
         } else {
-            ((t.upper / q).ln() * t.upper / t.weight).min(5.0)
+            let slope = t.weight / t.upper;
+            let step = ((t.upper / q).ln() / slope).min(5.0);
+            halley(step, slope, (a * y - b * x) + slope, bend)
         }
-    });
-    from_odds(odds).0
+    })
 }
 
 /// The regularized incomplete beta function
@@ -207,8 +283,9 @@ fn inverse(a: f64, b: f64, p: f64, q: f64) -> f64 {
 ///   x outside \[0, 1\], and where a and b are both 0 or both ∞.
 /// - **Tested accuracy**: 1e-12 for 0.01 ≤ a, b ≤ 100; 1e-10 for
 ///   1e-10 ≤ a, b ≤ 1e5 within 20 standard deviations of the mean.
-/// - **Method**: continued fraction and, for a, b ≥ 100, Gauss–Legendre
-///   integration of the tail (DLMF 8.17.2, 8.17.4, 8.17.7).
+/// - **Method**: finite sum for small integer parameters, power series, continued
+///   fraction and, for a, b ≥ 100, Gauss–Legendre integration of the tail
+///   (DLMF 8.17.2, 8.17.4, 8.17.7, 8.17.8, 8.17.21).
 ///
 /// ```
 /// use scoria_special::betainc;
@@ -245,7 +322,7 @@ pub fn betaincc<T: Real>(a: T, b: T, x: T) -> T {
 /// - **Tested accuracy**: 1e-11 for 0.5 ≤ a, b ≤ 100 and p ≥ 1e-10; 1e-9 for
 ///   0.3 ≤ a, b ≤ 1000 and p ≥ 1e-60. Where x is ill-conditioned, the accuracy
 ///   applies to Iₓ(a, b) instead.
-/// - **Method**: bracketed Newton iteration on the logarithm of the smaller
+/// - **Method**: bracketed Halley iteration on the logarithm of the smaller
 ///   tail.
 ///
 /// ```

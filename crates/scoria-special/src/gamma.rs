@@ -1,7 +1,7 @@
 //! Gamma, its logarithm and sign, and factorials.
 
 use crate::coefficients::{FACTORIAL, GAMMA_1_2, LGAMMA_1_2, LGAMMA_2_3, LGAMMA_HALF_1};
-use crate::util::{chebyshev, is_gamma_pole, sin_pi, stirling_correction};
+use crate::util::{fitted, is_gamma_pole, sin_pi, stirling_correction};
 use scoria_core::Real;
 use std::f64::consts::PI;
 
@@ -13,9 +13,41 @@ const STIRLING_MIN: f64 = 20.0;
 
 /// Returns `(p, q)` with gamma(x) = p * p * q, for x >= 10. Splitting the power
 /// keeps intermediate results finite wherever gamma(x) is.
-fn stirling_factors(x: f64) -> (f64, f64) {
+pub(crate) fn stirling_factors(x: f64) -> (f64, f64) {
     let p = x.powf((x - 0.5) / 2.0);
     (p, SQRT_2PI * (-x).exp() * stirling_correction(x).exp())
+}
+
+/// factor(1) * ... * factor(n). Odd and even factors are multiplied
+/// separately, so that the processor can work on both at the same time.
+fn product(n: u32, factor: impl Fn(u32) -> f64) -> f64 {
+    let (mut odd, mut even) = (1.0, 1.0);
+    for i in 1..=n / 2 {
+        odd *= factor(2 * i - 1);
+        even *= factor(2 * i);
+    }
+    if n % 2 == 1 {
+        odd *= factor(n);
+    }
+    odd * even
+}
+
+/// gamma(x) for 1 <= x < 20.
+fn gamma_moderate(x: f64) -> f64 {
+    const LANES: usize = 6;
+    // (x - 1) (x - 2) ... down to a factor in [1, 2). The remaining factors are
+    // replaced by 1, so that there is no branch to mispredict.
+    let mut lanes = [1.0; LANES];
+    for row in 0..3 {
+        for (i, lane) in lanes.iter_mut().enumerate() {
+            let factor = x - (row * LANES + i + 1) as f64;
+            *lane *= if factor > 1.0 { factor } else { 1.0 };
+        }
+    }
+    let [a, b, c, d, e, f] = lanes;
+    // The conversion truncates. The subtraction is exact.
+    let base = x - (x as i64 - 1) as f64;
+    fitted(&GAMMA_1_2, 1.0, 2.0, base) * (((a * b) * (c * d)) * (e * f))
 }
 
 pub(crate) fn gamma_f64(x: f64) -> f64 {
@@ -28,8 +60,11 @@ pub(crate) fn gamma_f64(x: f64) -> f64 {
     if x > 172.0 {
         return f64::INFINITY;
     }
-    if x > 0.0 && x == x.floor() {
+    if x >= 1.0 && x == x as i64 as f64 {
         return FACTORIAL.get(x as usize - 1).copied().unwrap_or(f64::INFINITY);
+    }
+    if (1.0..STIRLING_MIN).contains(&x) {
+        return gamma_moderate(x);
     }
     if x >= STIRLING_MIN {
         let (p, q) = stirling_factors(x);
@@ -39,14 +74,10 @@ pub(crate) fn gamma_f64(x: f64) -> f64 {
         // Recurrence to [1, 2]. Each factor is formed from x directly, so
         // rounding errors do not build up in the argument.
         let shift = x.floor() - 1.0;
-        let base = chebyshev(&GAMMA_1_2, 1.0, 2.0, x - shift);
+        let base = fitted(&GAMMA_1_2, 1.0, 2.0, x - shift);
         let steps = shift.abs() as u32;
-        return if shift >= 0.0 {
-            (1..=steps).fold(base, |product, i| product * (x - f64::from(i)))
-        } else {
-            // Divide by x last: it may be tiny, and then the result is large.
-            (1..steps).fold(base, |product, i| product / (x + f64::from(i))) / x
-        };
+        // Divide by x last: it may be tiny, and then the result is large.
+        return base / product(steps - 1, |i| x + f64::from(i)) / x;
     }
     // Reflection written with |x| so that no argument is rounded:
     // gamma(-z) = -pi / (z sin(pi z) gamma(z)). DLMF 5.5.3.
@@ -74,7 +105,7 @@ pub(crate) fn gammaln_f64(x: f64) -> f64 {
     }
     // The fits exclude the factors that vanish at 1 and 2, which preserves
     // relative accuracy next to those zeros.
-    let near_zeros = |c: &[f64], lo, hi| (x - 1.0) * (x - 2.0) * chebyshev(c, lo, hi, x);
+    let near_zeros = |c: &[f64], lo, hi| (x - 1.0) * (x - 2.0) * fitted(c, lo, hi, x);
     if x < 0.5 {
         gammaln_f64(1.0 + x) - x.ln()
     } else if x < 1.0 {
@@ -93,7 +124,7 @@ pub(crate) fn gammaln_f64(x: f64) -> f64 {
 
 /// ln(gamma(1 + a)) for 0 <= a <= 1, with relative accuracy for tiny a.
 pub(crate) fn gammaln_1p(a: f64) -> f64 {
-    a * (a - 1.0) * chebyshev(&LGAMMA_1_2, 1.0, 2.0, 1.0 + a)
+    a * (a - 1.0) * fitted(&LGAMMA_1_2, 1.0, 2.0, 1.0 + a)
 }
 
 pub(crate) fn gammasgn_f64(x: f64) -> f64 {
@@ -103,10 +134,11 @@ pub(crate) fn gammasgn_f64(x: f64) -> f64 {
         1.0
     } else if x.is_nan() || x == f64::NEG_INFINITY || is_gamma_pole(x) {
         f64::NAN
-    } else if x.floor() % 2.0 == 0.0 {
-        1.0
-    } else {
+    } else if x as i64 & 1 == 0 {
+        // Truncation is the floor plus 1. Large x are poles, so x fits.
         -1.0
+    } else {
+        1.0
     }
 }
 

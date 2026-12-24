@@ -1,6 +1,6 @@
 use core::fmt;
 
-/// An error from an array operation.
+/// An error from an array operation or from invalid parameters.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
@@ -13,6 +13,13 @@ pub enum Error {
     TooLarge {
         /// The shape that the result would have.
         shape: Vec<usize>,
+    },
+    /// A parameter is outside the range that the function supports.
+    InvalidArgument {
+        /// The name of the parameter.
+        argument: &'static str,
+        /// What the parameter must be.
+        requirement: &'static str,
     },
 }
 
@@ -27,6 +34,9 @@ impl fmt::Display for Error {
                 f.write_str(" together")
             }
             Error::TooLarge { shape } => write!(f, "result of shape {shape:?} is too large"),
+            Error::InvalidArgument { argument, requirement } => {
+                write!(f, "{argument} must be {requirement}")
+            }
         }
     }
 }

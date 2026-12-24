@@ -34,5 +34,9 @@ harness = false
 name = "arrays"
 harness = false
 
+[[bench]]
+name = "more_functions"
+harness = false
+
 [lints]
 workspace = true

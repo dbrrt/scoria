@@ -2,7 +2,7 @@
 
 ## Kernel provenance
 - **Decision**: write kernels from published formulas (NIST DLMF chapters 5 and 25) and generate our
-  own Chebyshev coefficients with mpmath.
+  own polynomial coefficients with mpmath: Chebyshev series, converted to powers for speed.
 - **Rationale**: the code stays free of third-party notices, and it was written before the MIT
   license was chosen.
 - **Alternatives**: port Cephes/Boost/SciPy xsf (allowed where the license is compatible, with attribution).
@@ -16,7 +16,8 @@
   splitting the two-sided sum.
 - **beta/betaln**: gamma quotient corrected for the rounding of a + b; Stirling form for large
   arguments, which avoids cancelling large logarithms.
-- **binom**: exact integer arithmetic while it fits, then products; beta for real k.
+- **binom**: a factorial table up to n = 170, rounded to the exact integer below 1e14; then exact
+  integer arithmetic while it fits, then products; beta for real k.
 
 ## Error functions
 - **erf**: Chebyshev fit in x^2 below 1. **erfcx**: fits on dyadic intervals, then in 1/x^2.
@@ -27,11 +28,14 @@
 - **Small and moderate parameters**: series and continued fractions (DLMF 8.7, 8.9, 8.11, 8.17;
   Didonato and Morris 1992, eq. 9, implemented from the paper's formula).
 - **Parameters from 100 up**: Gauss-Legendre integration of the tail outwards from x. The cost is
-  fixed, while the series need about sqrt(a) terms.
+  fixed, while the series need about sqrt(a) terms. Three panels are as accurate as four.
+- **gammainc with a from 100 up, near the mean**: Temme's uniform expansion (DLMF 8.12), adopted
+  after the SciPy benchmark showed integration to be about 5 times slower than SciPy.
 - **Tiny a**: the complement has its own formula with the leading 1 removed, because 1 - P loses it.
-- **Inverses**: bracketed Newton steps on the logarithm of the smaller tail.
-- **Alternatives**: Temme's uniform expansion (faster for large parameters, but it needs tables of
-  derived coefficients); revisit if benchmarks show a need.
+- **Inverses**: bracketed Halley steps on the logarithm of the smaller tail. The second derivative
+  costs nothing extra, because the density's logarithmic slope is known.
+- **Alternatives**: a uniform expansion for betainc too. Its coefficients depend on a / b as well,
+  so tables would be much larger; integration is within a factor of two of SciPy.
 
 ## Arrays
 - **Decision**: a separate `array` module with the scalar names, on `ndarray` 0.17's `ArrayRef`.

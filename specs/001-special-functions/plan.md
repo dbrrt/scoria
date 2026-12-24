@@ -78,7 +78,7 @@ crates/
     ├── src/
     │   ├── lib.rs
     │   ├── coefficients.rs    # generated, do not edit
-    │   ├── util.rs            # Chebyshev evaluation, sin(pi x), Stirling correction
+    │   ├── util.rs            # polynomial evaluation, sin(pi x), Stirling correction
     │   ├── gamma.rs           # gamma, gammaln, loggamma, gammasgn, factorial
     │   ├── digamma.rs         # digamma, polygamma
     │   ├── beta.rs            # beta, betaln, binom
@@ -88,8 +88,10 @@ crates/
     │   └── array.rs           # elementwise and broadcasting versions
     ├── tests/                 # reference, edge-case and random-input tests
     │   └── data/*.csv         # generated reference data
-    └── benches/
+    ├── benches/
+    └── examples/scipy_comparison.rs  # Scoria half of compare.py
 tools/reference/generate.py    # pinned uv script producing data and coefficients
+tools/benchmark/compare.py     # pinned uv script comparing with SciPy; output in RESULTS.md
 .github/workflows/ci.yml
 ```
 

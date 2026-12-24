@@ -4,35 +4,28 @@ use crate::coefficients::{
     ERF_0_1, ERFCINV_0, ERFCINV_1, ERFCINV_2, ERFCINV_3, ERFCX_1_2, ERFCX_2_4, ERFCX_4_8,
     ERFCX_HALF_1, ERFCX_TAIL, ERFINV_CENTER,
 };
-use crate::util::chebyshev;
+use crate::util::{exp_square, fitted};
 use scoria_core::Real;
-
-/// exp(sign x^2). Splitting x keeps the rounding error of x^2, which exp would
-/// amplify. For |x| < 2^500.
-fn exp_square(x: f64, sign: f64) -> f64 {
-    let high = f64::from_bits(x.to_bits() & 0xffff_ffff_f800_0000);
-    (sign * high * high).exp() * (sign * (x - high) * (x + high)).exp()
-}
 
 /// erfcx for x >= 0.5.
 fn erfcx_positive(x: f64) -> f64 {
     if x < 1.0 {
-        chebyshev(&ERFCX_HALF_1, 0.5, 1.0, x)
+        fitted(&ERFCX_HALF_1, 0.5, 1.0, x)
     } else if x < 2.0 {
-        chebyshev(&ERFCX_1_2, 1.0, 2.0, x)
+        fitted(&ERFCX_1_2, 1.0, 2.0, x)
     } else if x < 4.0 {
-        chebyshev(&ERFCX_2_4, 2.0, 4.0, x)
+        fitted(&ERFCX_2_4, 2.0, 4.0, x)
     } else if x < 8.0 {
-        chebyshev(&ERFCX_4_8, 4.0, 8.0, x)
+        fitted(&ERFCX_4_8, 4.0, 8.0, x)
     } else {
         let z = 1.0 / x;
-        chebyshev(&ERFCX_TAIL, 0.0, 1.0 / 64.0, z * z) * z
+        fitted(&ERFCX_TAIL, 0.0, 1.0 / 64.0, z * z) * z
     }
 }
 
 pub(crate) fn erf_f64(x: f64) -> f64 {
     if x.abs() < 1.0 {
-        x * chebyshev(&ERF_0_1, 0.0, 1.0, x * x)
+        x * fitted(&ERF_0_1, 0.0, 1.0, x * x)
     } else {
         (1.0 - erfc_f64(x.abs())).copysign(x)
     }
@@ -64,7 +57,7 @@ pub(crate) fn erfcx_f64(x: f64) -> f64 {
 
 /// erfinv for |p| <= 1/2.
 fn erfinv_center(p: f64) -> f64 {
-    p * chebyshev(&ERFINV_CENTER, 0.0, 0.25, p * p)
+    p * fitted(&ERFINV_CENTER, 0.0, 0.25, p * p)
 }
 
 pub(crate) fn erfinv_f64(p: f64) -> f64 {
@@ -92,13 +85,13 @@ pub(crate) fn erfcinv_f64(q: f64) -> f64 {
     }
     let s = (-q.ln()).sqrt();
     if s < 1.6 {
-        chebyshev(&ERFCINV_0, 0.8, 1.6, s)
+        fitted(&ERFCINV_0, 0.8, 1.6, s)
     } else if s < 3.2 {
-        chebyshev(&ERFCINV_1, 1.6, 3.2, s)
+        fitted(&ERFCINV_1, 1.6, 3.2, s)
     } else if s < 8.0 {
-        chebyshev(&ERFCINV_2, 3.2, 8.0, s)
+        fitted(&ERFCINV_2, 3.2, 8.0, s)
     } else {
-        chebyshev(&ERFCINV_3, 8.0, 28.0, s)
+        fitted(&ERFCINV_3, 8.0, 28.0, s)
     }
 }
 

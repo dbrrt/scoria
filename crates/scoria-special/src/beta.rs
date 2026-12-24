@@ -1,5 +1,6 @@
 //! Beta function, its logarithm, and binomial coefficients.
 
+use crate::coefficients::FACTORIAL;
 use crate::digamma::digamma_f64;
 use crate::gamma::{LN_SQRT_2PI, gamma_f64, gammaln_1p, gammaln_f64, gammasgn_f64};
 use crate::util::{is_gamma_pole, ln_1p_minus, stirling_correction, stirling_difference};
@@ -23,7 +24,7 @@ fn gamma_quotient(a: f64, b: f64) -> f64 {
 
 /// ln(gamma(b) / gamma(a + b)) for 0 < a <= b and b >= 10, without cancelling
 /// large logarithms.
-fn ln_gamma_ratio(a: f64, b: f64) -> f64 {
+pub(crate) fn ln_gamma_ratio(a: f64, b: f64) -> f64 {
     let ratio = a / b;
     let sum = a + b;
     // Written so that every term is proportional to a when a is small.
@@ -37,12 +38,19 @@ pub(crate) fn ln_a_beta(a: f64, b: f64) -> f64 {
         return a.ln() + betaln_f64(a, b);
     }
     // gamma(b) / gamma(a + b) by recurrence up to b >= 10.
-    let (mut shifted, mut ln_ratio) = (b, 0.0);
-    while shifted < LARGE {
-        let ratio = a / shifted;
-        ln_ratio += if ratio.is_finite() { ratio.ln_1p() } else { a.ln() - shifted.ln() };
+    // `grown` is the product of 1 + a / shifted, less 1.
+    let (mut shifted, mut grown, mut ln_first) = (b, 0.0_f64, 0.0);
+    if b < 1e-280 {
+        // The first ratio could overflow.
+        ln_first = if a / b < 1e100 { (a / b).ln_1p() } else { a.ln() - b.ln() };
         shifted += 1.0;
     }
+    while shifted < LARGE {
+        let ratio = a / shifted;
+        grown += ratio + grown * ratio;
+        shifted += 1.0;
+    }
+    let ln_ratio = ln_first + grown.ln_1p();
     gammaln_1p(a) + ln_ratio + ln_gamma_ratio(a, shifted)
 }
 
@@ -179,9 +187,16 @@ pub(crate) fn binom_f64(n: f64, k: f64) -> f64 {
     sign * (gammaln_f64(top) - gammaln_f64(bottom) - gammaln_f64(rest)).exp()
 }
 
-/// Integers 0 <= k <= n / 2. Every partial product is itself a binomial
-/// coefficient, so the arithmetic is exact until it outgrows u128.
+/// Integers 0 <= k <= n / 2.
 fn binom_integer(n: f64, k: f64) -> f64 {
+    if let Some(top) = FACTORIAL.get(n as usize) {
+        // Five roundings, so a result below 1e14 is off by less than 0.1 and
+        // rounds to the exact integer.
+        let quotient = top / FACTORIAL[k as usize] / FACTORIAL[(n - k) as usize];
+        return if quotient < 1e14 { quotient.round() } else { quotient };
+    }
+    // Every partial product is itself a binomial coefficient, so the
+    // arithmetic is exact until it outgrows u128.
     const EXACT_F64: f64 = 9_007_199_254_740_992.0; // 2^53
     let mut i = 1.0;
     let mut result = 1.0;
@@ -249,8 +264,8 @@ pub fn betaln<T: Real>(a: T, b: T) -> T {
 /// - **Tested accuracy**: 1e-14 for integers up to n = 100, and for real n in
 ///   (0, 20) with integer k ≤ 20; 1e-12 for integers up to n = 1000 and real
 ///   0 < k < n ≤ 500. Real arguments far outside this range lose accuracy.
-/// - **Method**: exact integer arithmetic while it fits, then products; for
-///   real k, the relation to beta (DLMF 1.2.6, 5.12.1).
+/// - **Method**: factorials up to n = 170, then exact integer arithmetic while it
+///   fits, then products; for real k, the relation to beta (DLMF 1.2.6, 5.12.1).
 /// - **Difference from SciPy**: k = −∞ gives NaN, not 0.
 ///
 /// ```

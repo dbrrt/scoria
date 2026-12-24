@@ -2,7 +2,7 @@
 
 use crate::coefficients::{DIGAMMA_1_2, DIGAMMA_ROOT_HI, DIGAMMA_ROOT_LO, FACTORIAL};
 use crate::gamma::gammaln_f64;
-use crate::util::{chebyshev, cot_pi, is_gamma_pole};
+use crate::util::{cot_pi, fitted, is_gamma_pole};
 use scoria_core::Real;
 use std::f64::consts::PI;
 
@@ -41,7 +41,7 @@ pub(crate) fn digamma_f64(x: f64) -> f64 {
         let shift = x.floor() - 1.0;
         let y = x - shift;
         let root_distance = (y - DIGAMMA_ROOT_HI) - DIGAMMA_ROOT_LO;
-        let base = root_distance * chebyshev(&DIGAMMA_1_2, 1.0, 2.0, y);
+        let base = root_distance * fitted(&DIGAMMA_1_2, 1.0, 2.0, y);
         return (1..=shift as u32).fold(base, |sum, i| sum + 1.0 / (x - f64::from(i)));
     }
     // DLMF 5.11.2. Eight terms leave an error below 1e-16 at x = 10.

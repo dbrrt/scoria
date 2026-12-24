@@ -279,3 +279,10 @@ fn incomplete_beta_special_values() {
         same(betainccinv(a, b, p), NAN);
     }
 }
+
+#[test]
+fn betainc_keeps_its_digits_where_a_power_underflows() {
+    // x^a is subnormal here, but the result is not. From mpmath.
+    let got = scoria_special::betainc(61.14853086121639_f64, 17.0, 6.860460758100008e-6);
+    assert!((got / 2.519036422229193e-300 - 1.0).abs() < 1e-12, "{got:e}");
+}

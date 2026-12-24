@@ -50,23 +50,65 @@
 #![forbid(unsafe_code)]
 
 pub mod array;
+mod bessel;
+mod bessel01;
 mod beta;
 #[rustfmt::skip]
 mod coefficients;
+#[rustfmt::skip]
+mod coefficients_more;
+mod combinatorics;
 mod digamma;
+mod distributions;
+mod elementary;
+mod elliptic;
 mod erf;
 mod gamma;
+mod gamma_more;
 mod incomplete_beta;
 mod incomplete_gamma;
+mod integrals;
+mod misc;
+mod normal;
+mod orthogonal;
 mod util;
+mod zeta;
 
+pub use bessel::{
+    airy, airye, iv, ive, jv, kv, kve, spherical_in, spherical_jn, spherical_kn, spherical_yn, yv,
+};
+pub use bessel01::{i0, i0e, i1, i1e, j0, j1, k0, k0e, k1, k1e, y0, y1};
 pub use beta::{beta, betaln, binom};
+pub use combinatorics::{comb, factorial2, factorialk, perm, stirling2};
 pub use digamma::{digamma, polygamma};
+pub use distributions::{
+    bdtr, bdtrc, bdtri, chdtr, chdtrc, chdtri, fdtr, fdtrc, fdtri, gdtr, gdtrc, nbdtr, nbdtrc,
+    nbdtri, pdtr, pdtrc, pdtri, stdtr, stdtrit,
+};
+pub use elementary::{
+    boxcox, boxcox1p, cosm1, entr, expit, exprel, huber, inv_boxcox, inv_boxcox1p, kl_div,
+    log_expit, logit, powm1, pseudo_huber, rel_entr, xlog1py, xlogy,
+};
+pub use elliptic::{
+    agm, ellipe, ellipeinc, ellipj, ellipk, ellipkinc, ellipkm1, elliprc, elliprd, elliprf,
+    elliprg, elliprj,
+};
 pub use erf::{erf, erfc, erfcinv, erfcx, erfinv};
 pub use gamma::{factorial, gamma, gammaln, gammasgn, loggamma};
+pub use gamma_more::{multigammaln, poch, rgamma};
 pub use incomplete_beta::{betainc, betaincc, betainccinv, betaincinv};
 pub use incomplete_gamma::{gammainc, gammaincc, gammainccinv, gammaincinv};
+pub use integrals::{dawsn, exp1, expi, expn, fresnel, shichi, sici};
+pub use misc::{kolmogi, kolmogorov, lambertw, owens_t};
+pub use normal::{log_ndtr, ndtr, ndtri, ndtri_exp};
+pub use orthogonal::{
+    Rule, eval_chebyt, eval_chebyu, eval_gegenbauer, eval_genlaguerre, eval_hermite,
+    eval_hermitenorm, eval_jacobi, eval_laguerre, eval_legendre, roots_chebyt, roots_chebyu,
+    roots_gegenbauer, roots_genlaguerre, roots_hermite, roots_hermitenorm, roots_jacobi,
+    roots_laguerre, roots_legendre,
+};
 pub use scoria_core::{Error, Real};
+pub use zeta::{hurwitz_zeta, spence, zeta, zetac};
 
 // Runs the README samples as doc tests.
 #[cfg(doctest)]

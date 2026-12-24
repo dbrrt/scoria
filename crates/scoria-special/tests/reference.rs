@@ -129,3 +129,38 @@ fn erfcinv_round_trip_in_the_far_tail() {
     let x: f64 = erfcinv(1e-300);
     assert!((erfc(x) / 1e-300 - 1.0).abs() < 1e-12, "{x}");
 }
+
+#[test]
+fn integer_binomials_match_pascals_triangle() {
+    let mut row = vec![1_u128];
+    // Every coefficient up to n = 130 fits in u128.
+    for n in 1..=130_u32 {
+        let next: Vec<u128> = row.windows(2).map(|pair| pair[0] + pair[1]).collect();
+        row = [vec![1], next, vec![1]].concat();
+        for (k, &exact) in row.iter().enumerate() {
+            let got: f64 = binom(f64::from(n), k as f64);
+            // Small results must be exact, not just close.
+            let tolerance = if exact < 100_000_000_000_000 { 0.0 } else { 1e-15 };
+            let error = (got / exact as f64 - 1.0).abs();
+            assert!(error <= tolerance, "binom({n}, {k}) = {got}, expected {exact}");
+        }
+    }
+}
+
+#[test]
+fn large_incomplete_gamma_is_consistent() {
+    // Shifting a by one crosses every method boundary for large a:
+    // P(a, x) - P(a + 1, x) = x^a e^-x / gamma(a + 1). DLMF 8.8.5.
+    for a in [100.0_f64, 101.5, 150.0, 400.0, 3e3, 1e5] {
+        for i in -45..=60 {
+            let x: f64 = a + f64::from(i) * 0.2 * a.sqrt();
+            let density = (a * (x / a).ln() + (a - x) - (gammaln(a + 1.0) - a * a.ln() + a)).exp();
+            let (lower, upper): (f64, f64) = (gammainc(a, x), gammaincc(a, x));
+            assert!((lower + upper - 1.0).abs() < 1e-15, "a = {a}, x = {x}");
+            let (small, next) =
+                if x < a { (lower, gammainc(a + 1.0, x)) } else { (upper, gammaincc(a + 1.0, x)) };
+            let error = ((small - next).abs() - density).abs() / small.max(next);
+            assert!(error < 1e-10, "a = {a}, x = {x}: {error:e}");
+        }
+    }
+}

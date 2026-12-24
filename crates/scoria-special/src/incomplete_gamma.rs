@@ -1,15 +1,17 @@
 //! Regularized incomplete gamma functions and their inverses.
 
+use crate::coefficients::{TEMME_0, TEMME_1, TEMME_2, TEMME_3, TEMME_4, TEMME_5, TEMME_6, TEMME_7};
+use crate::erf::erfcx_f64;
 use crate::gamma::{gamma_f64, gammaln_1p, gammaln_f64};
 use crate::util::{
-    continued_fraction, ln_1p_minus, ln_from_pair, normal_quantile, solve_log_newton,
-    stirling_correction, tail_integral,
+    continued_fraction, halley, ln_1p_minus, ln_from_pair, normal_quantile, polynomial,
+    ratio_series, solve_log_newton, stirling_correction, tail_integral,
 };
 use scoria_core::Real;
 use std::f64::consts::PI;
 
-/// From this a on, the tails are integrated numerically at a fixed cost. The
-/// series and the continued fraction need about sqrt(a) terms near the mean.
+/// From this a on, the tails come from an asymptotic expansion around the mean
+/// and from numerical integration elsewhere, both at a fixed cost. The series and the continued fraction need about sqrt(a) terms near the mean.
 const LARGE: f64 = 100.0;
 
 /// Both regularized functions and x^a e^-x / gamma(a), which is x times the
@@ -46,11 +48,48 @@ fn weight_over_a(a: f64, x: f64) -> f64 {
     (a * exponent - stirling_correction(a)).exp() / (2.0 * PI * a).sqrt()
 }
 
+/// The tail on the side of x away from a, and whether it is the lower one, from
+/// Temme's uniform expansion (DLMF 8.12) for a >= 100. None where x / a is
+/// outside about [0.3, 2.36], the range of the coefficients.
+fn temme(a: f64, x: f64) -> Option<(f64, bool)> {
+    let u = (x - a) / a;
+    let half_eta2 = -ln_1p_minus(u);
+    if half_eta2.is_nan() || half_eta2 > 0.5 {
+        return None;
+    }
+    let below = u < 0.0;
+    let size = (2.0 * half_eta2).sqrt();
+    let eta = if below { -size } else { size };
+    let z = 1.0 / a;
+    let c = [
+        polynomial(&TEMME_0, eta),
+        polynomial(&TEMME_1, eta),
+        polynomial(&TEMME_2, eta),
+        polynomial(&TEMME_3, eta),
+        polynomial(&TEMME_4, eta),
+        polynomial(&TEMME_5, eta),
+        polynomial(&TEMME_6, eta),
+        polynomial(&TEMME_7, eta),
+    ];
+    let series = polynomial(&c, z) / (2.0 * PI * a).sqrt();
+    // erfc(r) = exp(-r^2) erfcx(r), which shares the exponential with the series.
+    let half_erfcx = 0.5 * erfcx_f64(size * (0.5 * a).sqrt());
+    let scaled = if below { half_erfcx - series } else { half_erfcx + series };
+    Some(((-a * half_eta2).exp() * scaled, below))
+}
+
 /// P and Q for finite a > 0 and finite x > 0.
 fn tails(a: f64, x: f64) -> Tails {
     let weight_over_a = weight_over_a(a, x);
     let weight = weight_over_a * a;
     if a >= LARGE {
+        if let Some((near, below)) = temme(a, x) {
+            return if below {
+                Tails::from_lower(near, weight)
+            } else {
+                Tails::from_upper(near, weight)
+            };
+        }
         // Integrate outwards from x, on the side away from the mode a - 1.
         let slope = (x - a) + 1.0;
         return if slope < 0.0 {
@@ -62,18 +101,15 @@ fn tails(a: f64, x: f64) -> Tails {
         };
     }
     if x >= 1.5 && x >= a + 1.0 {
+        if weight == 0.0 {
+            return Tails::from_upper(0.0, 0.0);
+        }
         // DLMF 8.9.2, in the contracted form.
         let fraction = continued_fraction(x + 1.0 - a, |n| (n * (a - n), x + 2.0 * n + 1.0 - a));
         return Tails::from_upper(weight / fraction, weight);
     }
     // DLMF 8.11.4: all terms are positive.
-    let (mut term, mut sum, mut n) = (1.0, 1.0, a);
-    while term > 1e-17 * sum {
-        n += 1.0;
-        term *= x / n;
-        sum += term;
-    }
-    let lower = weight_over_a * sum;
+    let lower = weight_over_a * ratio_series(|k| (x, a + k));
     if a < 1.0 && x < 1.5 {
         // Q can be tiny here, so 1 - P would lose it.
         let upper = upper_small_a(a, x).clamp(0.0, 1.0);
@@ -136,18 +172,26 @@ fn inverse(a: f64, p: f64, q: f64) -> f64 {
     let c = 1.0 / (9.0 * a);
     let cube_root = 1.0 - c + normal_quantile(p, q) * c.sqrt();
     let start = if a >= 1.0 && cube_root > 0.1 { a * cube_root.powi(3) } else { small };
-    let converged = (1e-8 / (1.0 + a).sqrt()).max(4e-16);
-    solve_log_newton(start, converged, |x| {
+    let bend = (1.0 + a).sqrt();
+    solve_log_newton(start, |x| {
         let t = tails(a, x);
         // Newton on the logarithm of the smaller tail, which is concave in
         // ln x. d(ln P) / d(ln x) = weight / P.
         if p <= q {
-            if t.lower == 0.0 { f64::INFINITY } else { (p / t.lower).ln() * t.lower / t.weight }
+            if t.lower == 0.0 {
+                (f64::INFINITY, 0.0)
+            } else {
+                let slope = t.weight / t.lower;
+                let step = (p / t.lower).ln() / slope;
+                halley(step, slope, (a - x) - slope, bend)
+            }
         } else if t.upper == 0.0 {
-            f64::NEG_INFINITY
+            (f64::NEG_INFINITY, 0.0)
         } else {
+            let slope = t.weight / t.upper;
             // Where Q is flat, the step can be far too long.
-            ((t.upper / q).ln() * t.upper / t.weight).min(2.0)
+            let step = ((t.upper / q).ln() / slope).min(2.0);
+            halley(step, slope, (a - x) + slope, bend)
         }
     })
 }
@@ -161,8 +205,9 @@ fn inverse(a: f64, p: f64, q: f64) -> f64 {
 ///   NaN for negative arguments, and where both are 0 or both are ∞.
 /// - **Tested accuracy**: 1e-12 for 0.01 ≤ a, x ≤ 100; 1e-10 for
 ///   1e-10 ≤ a ≤ 1e6 within 25 standard deviations of the mean.
-/// - **Method**: series, continued fraction and, for a ≥ 100, Gauss–Legendre
-///   integration of the tail (DLMF 8.2.4, 8.7.1, 8.9.2, 8.11.4).
+/// - **Method**: series, continued fraction and, for a ≥ 100, Temme's uniform
+///   expansion or Gauss–Legendre integration of the tail (DLMF 8.2.4, 8.7.1,
+///   8.9.2, 8.11.4, 8.12).
 ///
 /// ```
 /// use scoria_special::gammainc;
@@ -200,7 +245,7 @@ pub fn gammaincc<T: Real>(a: T, x: T) -> T {
 /// - **Tested accuracy**: 1e-11 for 0.3 ≤ a ≤ 100 and p ≥ 1e-10; 1e-9 for
 ///   0.03 ≤ a ≤ 3000 and p ≥ 1e-100. Where x is ill-conditioned, the accuracy
 ///   applies to P(a, x) instead.
-/// - **Method**: bracketed Newton iteration on the logarithm of the smaller
+/// - **Method**: bracketed Halley iteration on the logarithm of the smaller
 ///   tail.
 ///
 /// ```
